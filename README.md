@@ -9,9 +9,9 @@ It was made for a five-year-old on an iPad, and works in any modern browser.
 - 12 bright colours plus a row of muted shades
 - Colour ideas: 6 street-friendly and 3 bright presets, each using at most three paints
 - Surprise me: random 2 or 3 colour designs, with optional split wall panels
-- Stripes: evenly spaced stripes on the outside walls, tap a wall or stripe them all
+- Stripes: evenly spaced vertical stripes in two colours (stripe and gap) on the walls and the header
 - Painting a face carries round its board edges (the first face painted keeps them)
-- The printed book knobs and cross-hatch mats are in the model; Fill recolours a mat tile
+- The printed book knobs and cross-hatch mats are in the model; Fill recolours all the mats on a surface
 - Undo (30 steps) and Clean to start again
 
 It's a static site with no build step and no server-side code. three.js is bundled in `public/`,

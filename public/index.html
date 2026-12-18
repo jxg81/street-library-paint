@@ -44,10 +44,12 @@
   #stripeOpts .sl { font-size: 13px; color: #456; text-align: center; }
   #stripeOpts .seg { justify-content: space-between; }
   #stripeOpts .seg button { flex: 1; padding: 0 6px; }
-  .ic { display: inline-block; width: 26px; height: 22px; vertical-align: middle; }
-  .ic.v { background: repeating-linear-gradient(90deg, #333 0 4px, transparent 4px 9px); }
-  .ic.h { background: repeating-linear-gradient(0deg, #333 0 4px, transparent 4px 8px); }
-  .ic.d { background: repeating-linear-gradient(45deg, #333 0 3px, transparent 3px 8px); }
+  .slots { display: flex; gap: 8px; }
+  .slot { flex: 1; height: 72px; border-radius: 16px; background: #fff; box-shadow: inset 0 0 0 2px rgba(0,0,0,.08);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+  .slot.on { box-shadow: 0 0 0 3px #ff9800; }
+  .slot .chip { width: 38px; height: 38px; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(0,0,0,.2); }
+  .slot small { font-size: 12px; font-weight: 600; color: #345; }
   .cnt { display: flex; align-items: center; justify-content: space-between; background: #fff; border-radius: 16px;
     box-shadow: inset 0 0 0 2px rgba(0,0,0,.08); padding: 4px; }
   .cnt button { width: 52px; height: 48px; border-radius: 12px; background: #eef2f5; font-size: 26px; }
@@ -110,12 +112,12 @@
 <div id="palette" class="bar"></div>
 
 <div id="stripeOpts">
-  <div class="sl">Tap a wall to stripe it</div>
-  <div class="seg sdir">
-    <button data-dir="v" class="on" aria-label="Up and down"><span class="ic v"></span></button>
-    <button data-dir="h" aria-label="Across"><span class="ic h"></span></button>
-    <button data-dir="d" aria-label="Slanted"><span class="ic d"></span></button>
+  <div class="sl">Tap a wall or the header to stripe it</div>
+  <div class="slots">
+    <button class="slot on" data-slot="0"><span class="chip"></span><small>Stripe</small></button>
+    <button class="slot" data-slot="1"><span class="chip"></span><small>Gap</small></button>
   </div>
+  <div class="sl">Tap a slot, then a colour</div>
   <div class="cnt"><button id="sMinus" aria-label="Fewer stripes">−</button><b id="sCount">4</b><button id="sPlus" aria-label="More stripes">+</button></div>
   <div class="seg swid"><button data-w="thin">Thin</button><button data-w="bold" class="on">Bold</button></div>
   <button class="allw" id="sAll">All walls</button>
@@ -244,13 +246,14 @@ box(-225, 225, 500, 600, -12, 0, body, { roof: true, role: 'header' });   // hea
 box(-225, 225, 290, 302, -288, -8, body, { role: 'shelf' });              // full-width shelf
 
 // cross-hatch PETG mats: 425 x 280 on the base and the shelf, six tiles each (3 across, 2 deep).
-// Tall bars run front to back; shorter cross bars sit across their tops. Each tile can be recoloured.
+// Tall bars run front to back; shorter cross bars sit across their tops. Fill recolours all six
+// tiles on that surface together (base or shelf).
 const MAT_COLOUR = '#d9dde0';
 function mats(yTop, zFront) {
   const W = 425, D = 280, tw = W / 3, td = D / 2, x0 = -W / 2, z0 = zFront - D;
   const unit = new THREE.BoxGeometry(1, 1, 1), m4 = new THREE.Matrix4();
+  const part = new SolidPart(MAT_COLOUR);                 // one colour for the whole surface
   for (let tx = 0; tx < 3; tx++) for (let tz = 0; tz < 2; tz++) {
-    const part = new SolidPart(MAT_COLOUR);
     const bx = x0 + tx * tw, bz = z0 + tz * td, nx = 10, nz = 10;
     const tall = new THREE.InstancedMesh(unit, part.mat, nx + 1), cross = new THREE.InstancedMesh(unit, part.mat, nz + 1);
     for (let i = 0; i <= nx; i++) {                        // half-width bars at the tile edges
@@ -569,7 +572,7 @@ function endPointer(e) {
         if (tool === 'fill') { beginAction(); touch(h.face); h.face.mat.color.set(colour); commitAction(); }
       } else if (h && tool === 'stripes') {
         const w = wallOf(h.mesh, h.mi);
-        if (w) { beginAction(); touch(w.face); stripeWall(w, paintVal()); commitAction(); }
+        if (w) { beginAction(); touch(w.face); stripeWall(w); commitAction(); }
       } else if (h) {
         beginAction(); touch(h.face);
         if (tool === 'fill') { floodFill(h.face, h.x, h.y, paintVal()); fillEdges(h.mesh, h.mi, paintVal()); }
@@ -830,11 +833,11 @@ function fillEdges(mesh, mi, val) {
 }
 
 // ---------- stripes on the outside walls ----------
-const stripe = { dir: 'v', count: 4, width: 'bold' };
+const stripe = { count: 4, width: 'bold', colours: [PALETTE[0], '#ffffff'], slot: 0 };
 // the outside wall a picked face belongs to, with its corners in box coordinates (mm)
 function wallOf(mesh, i) {
   const role = mesh.userData.role, g = mesh.geometry, face = mesh.userData.faces[i];
-  if ((role !== 'side' && role !== 'back') || !g.userData.box || Math.min(face.wmm, face.hmm) <= 13) return null;
+  if ((role !== 'side' && role !== 'back' && role !== 'header') || !g.userData.box || Math.min(face.wmm, face.hmm) <= 13) return null;
   body.updateMatrixWorld(true);
   const M = new THREE.Matrix4().copy(body.matrixWorld).invert().multiply(mesh.matrixWorld);
   const pos = g.attributes.position, uv = g.attributes.uv, nrm = g.attributes.normal, c = {};
@@ -844,14 +847,16 @@ function wallOf(mesh, i) {
   const mid = c['00'].clone().add(c['11']).multiplyScalar(0.5);
   if (n.dot(mid.clone().sub(CENTRE)) <= 0) return null;            // inside face
   // a runs across the wall, b up it (mm); W and H are the wall's width and front height
+  if (role === 'header') return { face, c, W: 450, H: 100, ab: p => [p.x + 225, p.y - 500] };
   return role === 'back'
     ? { face, c, W: 450, H: 500, ab: p => [p.x + 225, p.y] }
     : { face, c, W: 300, H: 600, ab: p => [-p.z, p.y] };
 }
-function stripeWall(w, val) {
+// N evenly spaced vertical stripes in the stripe colour, the rest of the wall in the gap colour
+function stripeWall(w) {
   const { face, c } = w, { W, H } = face, N = stripe.count;
-  const span = stripe.dir === 'h' ? w.H : stripe.dir === 'v' ? w.W : (w.W + w.H) / Math.SQRT2;
-  const period = span / N;
+  const sv = packed(stripe.colours[0]), gv = packed(stripe.colours[1]);
+  const period = w.W / N;
   const width = stripe.width === 'bold' ? period / 2 : Math.min(14, period * 0.35);
   const p = new THREE.Vector3();
   for (let y = 0; y < H; y++) {
@@ -861,11 +866,9 @@ function stripeWall(w, val) {
       p.set(0, 0, 0)
         .addScaledVector(c['00'], (1 - u) * (1 - v)).addScaledVector(c['10'], u * (1 - v))
         .addScaledVector(c['01'], (1 - u) * v).addScaledVector(c['11'], u * v);
-      const [a, b] = w.ab(p);
-      const t = stripe.dir === 'v' ? a : stripe.dir === 'h' ? b : (a + b) / Math.SQRT2;
-      // N evenly spaced stripes, each centred in its share of the wall
-      const m = ((t % period) + period) % period;
-      if (Math.abs(m - period / 2) < width / 2) face.px[y * W + x] = val;
+      const a = w.ab(p)[0];
+      const m = ((a % period) + period) % period;      // each stripe centred in its share of the wall
+      face.px[y * W + x] = Math.abs(m - period / 2) < width / 2 ? sv : gv;
     }
   }
   dirty.add(face);
@@ -873,8 +876,8 @@ function stripeWall(w, val) {
 function stripeAllWalls() {
   beginAction();
   for (const mesh of paintMeshes) {
-    if (mesh.userData.role !== 'side' && mesh.userData.role !== 'back') continue;
-    mesh.userData.faces.forEach((f, i) => { const w = wallOf(mesh, i); if (w) { touch(w.face); stripeWall(w, paintVal()); } });
+    if (!['side', 'back', 'header'].includes(mesh.userData.role)) continue;
+    mesh.userData.faces.forEach((f, i) => { const w = wallOf(mesh, i); if (w) { touch(w.face); stripeWall(w); } });
   }
   commitAction();
 }
@@ -885,7 +888,15 @@ function stripeSeg(sel, key, attr) {
     stripeOpts.querySelectorAll(sel + ' button').forEach(x => x.classList.toggle('on', x === b));
   });
 }
-stripeSeg('.sdir', 'dir', 'dir'); stripeSeg('.swid', 'width', 'w');
+stripeSeg('.swid', 'width', 'w');
+// colour slots: tap a slot, then a palette colour fills it
+const slotEls = [...stripeOpts.querySelectorAll('.slot')];
+function showSlots() {
+  slotEls.forEach((el, i) => { el.querySelector('.chip').style.background = stripe.colours[i]; el.classList.toggle('on', i === stripe.slot); });
+}
+slotEls.forEach((el, i) => el.onclick = () => { stripe.slot = i; showSlots(); });
+showSlots();
+function stripeColourPicked(c) { if (tool === 'stripes') { stripe.colours[stripe.slot] = c; showSlots(); } }
 const sCount = document.getElementById('sCount');
 document.getElementById('sMinus').onclick = () => { stripe.count = Math.max(2, stripe.count - 1); sCount.textContent = stripe.count; };
 document.getElementById('sPlus').onclick = () => { stripe.count = Math.min(10, stripe.count + 1); sCount.textContent = stripe.count; };
@@ -907,13 +918,13 @@ rowBright.className = rowMuted.className = 'prow'; pal.append(rowBright, rowMute
 [[PALETTE, rowBright], [MUTED, rowMuted]].forEach(([cols, row], r) => cols.forEach((c, i) => {
   const s = document.createElement('button');
   s.className = 'swatch' + (r === 0 && i === 0 ? ' on' : ''); s.style.background = c; s.setAttribute('aria-label', c);
-  s.onclick = () => { colour = c; pal.querySelectorAll('.swatch').forEach(x => x.classList.toggle('on', x === s)); };
+  s.onclick = () => { colour = c; pal.querySelectorAll('.swatch').forEach(x => x.classList.toggle('on', x === s)); stripeColourPicked(c); };
   row.appendChild(s);
 }));
 
 // the chosen idea's three paints join the end of the muted row, so painting can carry on in them
 const extra = document.createElement('span'); extra.style.display = 'contents'; rowMuted.appendChild(extra);
-function selectSwatch(s, c) { colour = c; pal.querySelectorAll('.swatch').forEach(x => x.classList.toggle('on', x === s)); }
+function selectSwatch(s, c) { colour = c; pal.querySelectorAll('.swatch').forEach(x => x.classList.toggle('on', x === s)); stripeColourPicked(c); }
 function setPresetSwatches(cols) {
   extra.innerHTML = '<span class="sep"></span>';
   cols.forEach(c => {
