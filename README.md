@@ -25,16 +25,7 @@ The build running in the container is shown at the bottom of the 🎨 Ideas pane
 
 ## Docker host setup (once)
 
-The repo is private, so the host needs read access to it. Either:
-
-- **HTTPS with a token:** create a fine-grained personal access token limited to this repository with
-  **Contents: Read-only**, and use it as the password when cloning. Git can remember it with
-  `git config --global credential.helper store` (saved in plain text in `~/.git-credentials`).
-- **SSH with a deploy key:** run `ssh-keygen -t ed25519 -f ~/.ssh/slp_deploy -N ""` on the host, add
-  the `.pub` key under the repo's Settings → Deploy keys (read-only), and clone with
-  `git@github.com:jxg81/street-library-paint.git`.
-
-Then:
+The repo is public, so no token or key is needed to clone it.
 
 ```bash
 git clone https://github.com/jxg81/street-library-paint.git
