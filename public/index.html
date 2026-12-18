@@ -240,19 +240,19 @@ function addMesh(g, faceList, parent, role = 'part') {
 // ---------- the street library (mm; front of the box is z = 0, back z = -300) ----------
 box(-237, -225, 0, 600, -300, 0, body, { roof: true, role: 'side' });    // left side
 box(225, 237, 0, 600, -300, 0, body, { roof: true, role: 'side' });      // right side
-box(-225, 225, 20, 32, -288, -8, body, { role: 'base' });                 // base, raised 20 mm
+const baseMesh = box(-225, 225, 20, 32, -288, -8, body, { role: 'base' });   // base, raised 20 mm
 box(-225, 225, 0, 500, -300, -288, body, { roof: true, role: 'back' });   // back
 box(-225, 225, 500, 600, -12, 0, body, { roof: true, role: 'header' });   // header above the doors
-box(-225, 225, 290, 302, -288, -8, body, { role: 'shelf' });              // full-width shelf
+const shelfMesh = box(-225, 225, 290, 302, -288, -8, body, { role: 'shelf' }); // full-width shelf
 
 // cross-hatch PETG mats: 425 x 280 on the base and the shelf, six tiles each (3 across, 2 deep).
-// Tall bars run front to back; shorter cross bars sit across their tops. Fill recolours all six
-// tiles on that surface together (base or shelf).
-const MAT_COLOUR = '#d9dde0';
-function mats(yTop, zFront) {
+// Tall bars run front to back; shorter cross bars sit across their tops. The mats always share the
+// colour of the board they sit on: filling either one colours both.
+function mats(yTop, zFront, board) {
   const W = 425, D = 280, tw = W / 3, td = D / 2, x0 = -W / 2, z0 = zFront - D;
   const unit = new THREE.BoxGeometry(1, 1, 1), m4 = new THREE.Matrix4();
-  const part = new SolidPart(MAT_COLOUR);                 // one colour for the whole surface
+  const part = new SolidPart(WOOD);                       // one colour for the whole surface
+  part.link = { mesh: board, mi: 2 };                     // the board's top face (+y)
   for (let tx = 0; tx < 3; tx++) for (let tz = 0; tz < 2; tz++) {
     const bx = x0 + tx * tw, bz = z0 + tz * td, nx = 10, nz = 10;
     const tall = new THREE.InstancedMesh(unit, part.mat, nx + 1), cross = new THREE.InstancedMesh(unit, part.mat, nz + 1);
@@ -270,8 +270,8 @@ function mats(yTop, zFront) {
     }
   }
 }
-mats(32, -8);       // on the base
-mats(302, -8);      // on the shelf
+mats(32, -8, baseMesh);       // on the base
+mats(302, -8, shelfMesh);     // on the shelf
 
 // roof: 550 x 400 x 12, sloping down to the back, overhanging the front and sides
 {
@@ -569,13 +569,13 @@ function endPointer(e) {
     if (mode === 'pending' && start.moved < 25) {
       const h = pick(start.x, start.y);
       if (h && h.solid) {
-        if (tool === 'fill') { beginAction(); touch(h.face); h.face.mat.color.set(colour); commitAction(); }
+        if (tool === 'fill') { beginAction(); if (h.face.link) fillMatAndBoard(h.face, colour); else { touch(h.face); h.face.mat.color.set(colour); } commitAction(); }
       } else if (h && tool === 'stripes') {
         const w = wallOf(h.mesh, h.mi);
         if (w) { beginAction(); touch(w.face); stripeWall(w); commitAction(); }
       } else if (h) {
         beginAction(); touch(h.face);
-        if (tool === 'fill') { floodFill(h.face, h.x, h.y, paintVal()); fillEdges(h.mesh, h.mi, paintVal()); }
+        if (tool === 'fill') { floodFill(h.face, h.x, h.y, paintVal()); fillEdges(h.mesh, h.mi, paintVal()); syncMats(h.mesh, h.mi); }
         else if (tool === 'brush') stamp(h.face, h.x, h.y, BRUSH_MM[size], paintVal());
         commitAction();
       }
@@ -811,6 +811,7 @@ function applyPreset(preset) {
       }
     });
   }
+  for (const p of solids) if (p.link) syncMats(p.link.mesh, p.link.mi);
   commitAction();
   doors.forEach((d, k) => { d.pivot.rotation.y = saved[k]; });
   setPresetSwatches(preset.colours);
@@ -818,6 +819,22 @@ function applyPreset(preset) {
 
 // ---------- carry a fill round the board's edges ----------
 const isEdge = f => Math.min(f.wmm, f.hmm) <= 13;
+// mats follow the colour of the board top they sit on
+const pxToHex = v => '#' + [v & 255, (v >> 8) & 255, (v >> 16) & 255].map(c => c.toString(16).padStart(2, '0')).join('');
+function syncMats(mesh, mi) {
+  for (const p of solids) {
+    if (!p.link || p.link.mesh !== mesh || p.link.mi !== mi) continue;
+    const f = mesh.userData.faces[mi];
+    touch(p); p.mat.color.set(pxToHex(f.px[(f.H >> 1) * f.W + (f.W >> 1)]));
+  }
+}
+function fillMatAndBoard(part, hex) {
+  const { mesh, mi } = part.link, f = mesh.userData.faces[mi], val = packed(hex);
+  touch(f); f.px.fill(val); dirty.add(f);
+  fillEdges(mesh, mi, val);
+  syncMats(mesh, mi);
+}
+
 // The first face of a board to be filled claims its thin edges. Filling the opposite face
 // later leaves them alone; refilling the claiming face recolours them. Bare edges are unclaimed.
 function fillEdges(mesh, mi, val) {

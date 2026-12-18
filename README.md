@@ -11,7 +11,7 @@ It was made for a five-year-old on an iPad, and works in any modern browser.
 - Surprise me: random 2 or 3 colour designs, with optional split wall panels
 - Stripes: evenly spaced vertical stripes in two colours (stripe and gap) on the walls and the header
 - Painting a face carries round its board edges (the first face painted keeps them)
-- The printed book knobs and cross-hatch mats are in the model; Fill recolours all the mats on a surface
+- The printed book knobs and cross-hatch mats are in the model; the mats always match the board they sit on
 - Undo (30 steps) and Clean to start again
 
 It's a static site with no build step and no server-side code. three.js is bundled in `public/`,
