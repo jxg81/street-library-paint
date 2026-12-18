@@ -7,8 +7,8 @@ It was made for a five-year-old on an iPad, and works in any modern browser.
 - Fill a whole face, draw divider lines that split a face into separately fillable parts, or paint freehand
 - Open and close the doors to paint the inside
 - 12 bright colours plus a row of muted shades
-- Colour ideas: 6 street-friendly and 3 bright presets, each using at most three paints
-- Surprise me: random 2 or 3 colour designs, with optional split wall panels
+- Colour ideas: 6 street-friendly, 3 bright and 3 striped presets, each using at most three paints
+- Surprise me: random 2 or 3 colour designs: one colour per panel, split wall panels, or stripes
 - Stripes: evenly spaced vertical stripes in two colours (stripe and gap) on the walls and the header
 - Painting a face carries round its board edges (the first face painted keeps them)
 - The printed book knobs (one colour each) and cross-hatch mats are in the model; the mats always match the board they sit on

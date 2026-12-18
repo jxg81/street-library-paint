@@ -129,7 +129,7 @@
   <div class="surprise">
     <h3>🎲 Surprise me</h3>
     <div class="seg" id="segColours"><button data-k="2">2 colours</button><button data-k="3" class="on">3 colours</button></div>
-    <div class="seg" id="segStyle"><button data-split="0" class="on">One colour per panel</button><button data-split="1">Split wall panels</button></div>
+    <div class="seg" id="segStyle"><button data-split="0" class="on">One colour per panel</button><button data-split="1">Split wall panels</button><button data-split="2">Stripes</button></div>
     <button class="roll" id="roll">🎲 Roll the dice</button>
   </div>
   <div class="grid" id="presetGrid"></div>
@@ -616,6 +616,33 @@ function simple(A, B, C, { roof, inside, knob = C }) {
     return f.outward ? A : inside;
   };
 }
+// Vertical stripes on the outside walls and header, like the Stripes tool: N evenly spaced stripes,
+// each centred in its share of the surface. Returns a function of the point p (box mm).
+function stripeFn(role, N, bold, S, G) {
+  const W = role === 'side' ? 300 : 450, period = W / N, width = bold ? period / 2 : Math.min(14, period * 0.35);
+  return p => {
+    const a = role === 'side' ? -p.z : p.x + 225, m = ((a % period) + period) % period;
+    return Math.abs(m - period / 2) < width / 2 ? S : G;
+  };
+}
+// a preset with striped walls and header; o names which of its three paints (S, G, C) each part gets
+function striped(name, note, o) {
+  const col = k => o[k], c = key => col(o[key]);
+  return {
+    name, note, colours: [o.S, o.G, o.C],
+    paint: (role, f) => {
+      if (role === 'knob') return c('knob');
+      if (role === 'door') return c('door');
+      if (role === 'roof') return c('roof');
+      if (role === 'shelf') return c('inside');
+      if (f.edge) return c('edge');
+      if (!f.outward) return c('inside');
+      if (role === 'side' || role === 'back' || role === 'header')
+        return stripeFn(role, role === 'side' ? o.nSide : o.nWide, o.bold, o.S, o.G);
+      return c('edge');
+    },
+  };
+}
 const PRESETS = [
   { group: 'Street friendly', name: 'Sage garden', note: 'One colour per face. Sunny yellow inside.',
     colours: ['#8C9C7E', '#EFE8D8', '#D8A23A'],
@@ -682,6 +709,12 @@ const PRESETS = [
       if (role === 'back' || role === 'header') return p => stripe(p.x + 225);
       return R;
     } },
+  { group: 'Stripes', ...striped('Beach hut', 'Navy and white stripes with a sunny yellow inside.',
+      { S: '#2E3B52', G: '#F4F1EA', C: '#F0B63A', roof: 'G', door: 'G', inside: 'C', knob: 'C', edge: 'G', nSide: 5, nWide: 7, bold: true }) },
+  striped('Lolly shop', 'Pink and white stripes, mint roof, doors and knobs.',
+      { S: '#F06292', G: '#FFFFFF', C: '#7FD6B5', roof: 'C', door: 'C', inside: 'S', knob: 'C', edge: 'G', nSide: 4, nWide: 6, bold: true }),
+  striped('Deck chair', 'Teal and mustard stripes with cream trim.',
+      { S: '#2F7C7A', G: '#D9A23C', C: '#F1E6D2', roof: 'C', door: 'C', inside: 'C', knob: 'G', edge: 'C', nSide: 6, nWide: 9, bold: true }),
 ];
 
 // ---------- surprise me: random designs ----------
@@ -735,16 +768,29 @@ function randomPattern(Wmm, Hmm) {
   return (a, b) => { const t = a * cx + b * cy + off + 2000, m = t % w;
     return { r: Math.floor(t / w), line: m < L || m > w - L }; };
 }
-function randomPreset(k, split) {
+// style: 0 one colour per panel, 1 split wall panels, 2 vertical stripes on the walls and header
+function randomPreset(k, style) {
+  style = style === true ? 1 : style === false ? 0 : style;
+  const split = style === 1;
   let cols = randomColours(k);
   while (cols.length < k) cols.push(hsl(rnd(0, 360), 0.7, 0.5));
   const keys = ['sideL', 'sideR', 'back', 'header', 'roof', 'door', 'knob', 'inside', 'shelf', 'edge', 'base'];
+  const stripeCols = style === 2 ? shuffle(cols).slice(0, 2) : [];
+  const striped = style === 2 ? ['sideL', 'sideR', 'back', 'header'] : [];
   let pick;
   for (let tries = 0; tries < 100; tries++) {           // every chosen colour gets used somewhere
     pick = Object.fromEntries(keys.map(key => [key, pickOne(cols)]));
-    if (cols.every(c => Object.values(pick).includes(c))) break;
+    const shown = keys.filter(key => !striped.includes(key)).map(key => pick[key]).concat(stripeCols);
+    if (cols.every(c => shown.includes(c))) break;
   }
   const walls = {};
+  if (style === 2) {
+    const nSide = 3 + Math.floor(Math.random() * 6), nWide = Math.round(nSide * 1.5), bold = Math.random() < 0.7;
+    for (const key of striped) {
+      const role = key === 'back' || key === 'header' ? key : 'side';
+      walls[key] = { fn: stripeFn(role, role === 'side' ? nSide : nWide, bold, stripeCols[0], stripeCols[1]) };
+    }
+  }
   if (split) for (const [key, Wmm, Hmm] of [['sideL', 300, 600], ['sideR', 300, 600], ['back', 450, 500]]) {
     const order = shuffle(cols), pat = randomPattern(Wmm, Hmm), lineCol = pickOne(cols);
     walls[key] = { Wmm, Hmm, fn: p => {
@@ -977,7 +1023,7 @@ PRESETS.forEach(pr => {
   b.onclick = () => { applyPreset(pr); presetsEl.classList.remove('open'); };
   grid.appendChild(b);
 });
-let surpriseK = 3, surpriseSplit = false;
+let surpriseK = 3, surpriseStyle = 0;
 function seg(id, onPick) {
   const el = document.getElementById(id);
   el.querySelectorAll('button').forEach(b => b.onclick = () => {
@@ -985,8 +1031,8 @@ function seg(id, onPick) {
   });
 }
 seg('segColours', b => { surpriseK = +b.dataset.k; });
-seg('segStyle', b => { surpriseSplit = b.dataset.split === '1'; });
-document.getElementById('roll').onclick = () => { applyPreset(randomPreset(surpriseK, surpriseSplit)); presetsEl.classList.remove('open'); };
+seg('segStyle', b => { surpriseStyle = +b.dataset.split; });
+document.getElementById('roll').onclick = () => { applyPreset(randomPreset(surpriseK, surpriseStyle)); presetsEl.classList.remove('open'); };
 document.getElementById('ideas').onclick = () => presetsEl.classList.add('open');
 // version.json is written into the Docker image at build time; absent when served by other means
 fetch('version.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null)
