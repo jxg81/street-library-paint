@@ -103,6 +103,7 @@
   </div>
   <div class="grid" id="presetGrid"></div>
   <button class="close" id="presetsClose">Close</button>
+  <div id="buildVer" style="text-align:center;font-size:12px;color:#89a;margin-top:10px;"></div>
 </div></div>
 
 <script type="module">
@@ -722,6 +723,10 @@ seg('segColours', b => { surpriseK = +b.dataset.k; });
 seg('segStyle', b => { surpriseSplit = b.dataset.split === '1'; });
 document.getElementById('roll').onclick = () => { applyPreset(randomPreset(surpriseK, surpriseSplit)); presetsEl.classList.remove('open'); };
 document.getElementById('ideas').onclick = () => presetsEl.classList.add('open');
+// version.json is written into the Docker image at build time; absent when served by other means
+fetch('version.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null)
+  .then(j => { if (j && j.version) document.getElementById('buildVer').textContent = 'Build ' + j.version; })
+  .catch(() => {});
 document.getElementById('presetsClose').onclick = () => presetsEl.classList.remove('open');
 presetsEl.addEventListener('pointerdown', e => { if (e.target === presetsEl) presetsEl.classList.remove('open'); });
 

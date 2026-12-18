@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Street Library Paint controls for the Docker host. Run from the repo folder.
+#   ./slp update    pull the latest code from GitHub, rebuild and restart if it changed (default)
+#   ./slp status    show the running build and whether GitHub has a newer version
+#   ./slp logs      follow the container logs (Ctrl+C to stop)
+#   ./slp rebuild   rebuild and restart even if nothing changed
+#   ./slp restart | stop | start
+set -euo pipefail
+cd "$(dirname "$0")"
+
+SERVICE=street-library-paint
+BRANCH=${SLP_BRANCH:-main}
+
+version() { git log -1 --format='%cd-%h' --date=format:%Y-%m-%d; }
+running_version() {
+  docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$SERVICE" 2>/dev/null || echo "not running"
+}
+show_url() {
+  local port ip
+  port=$(docker compose port "$SERVICE" 8080 2>/dev/null | awk -F: '{print $NF}')
+  ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+  echo "Open: http://${ip:-<host-ip>}:${port:-8080}"
+}
+build_and_start() {
+  APP_VERSION=$(version) docker compose build --pull
+  APP_VERSION=$(version) docker compose up -d --remove-orphans
+  docker image prune -f >/dev/null
+  echo "Running build: $(running_version)"
+  show_url
+}
+
+case "${1:-update}" in
+  update)
+    echo "Checking GitHub for changes..."
+    git fetch --quiet origin "$BRANCH"
+    if [ "$(git rev-parse HEAD)" != "$(git rev-parse "origin/$BRANCH")" ]; then
+      git pull --ff-only --quiet origin "$BRANCH"
+      echo "Pulled $(version). Rebuilding..."
+      build_and_start
+    elif [ "$(running_version)" != "$(version)" ]; then
+      echo "Code is current but the container isn't running this build. Rebuilding..."
+      build_and_start
+    else
+      echo "Already up to date: $(version)"
+      show_url
+    fi
+    ;;
+  status)
+    docker compose ps
+    echo "Running build: $(running_version)"
+    echo "Local code:    $(version)"
+    if git fetch --quiet origin "$BRANCH" 2>/dev/null; then
+      behind=$(git rev-list --count "HEAD..origin/$BRANCH")
+      if [ "$behind" -gt 0 ]; then echo "GitHub has $behind newer commit(s): run ./slp update"; else echo "Up to date with GitHub."; fi
+    else
+      echo "Couldn't reach GitHub to check for updates."
+    fi
+    show_url
+    ;;
+  rebuild) build_and_start ;;
+  logs)    docker compose logs -f ;;
+  restart) docker compose restart; echo "Running build: $(running_version)" ;;
+  stop)    docker compose down ;;
+  start)   APP_VERSION=$(version) docker compose up -d; echo "Running build: $(running_version)"; show_url ;;
+  *) echo "Usage: ./slp [update|status|logs|rebuild|restart|stop|start]" >&2; exit 2 ;;
+esac

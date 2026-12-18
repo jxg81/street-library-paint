@@ -1,9 +1,18 @@
-# Street Library Paint: a static web app served by nginx.
-# Runs as a non-root user and listens on port 8080 inside the container.
+# Street Library Paint: a static web app. nginx here is only the web server inside the
+# container (no reverse proxy). Runs as a non-root user and listens on port 8080.
 FROM nginxinc/nginx-unprivileged:stable-alpine
+
+ARG APP_VERSION=dev
+LABEL org.opencontainers.image.title="Street Library Paint" \
+      org.opencontainers.image.version="${APP_VERSION}"
 
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY public/ /usr/share/nginx/html/
+
+# shown in the corner of the app so you can tell which build is running
+USER root
+RUN printf '{"version":"%s"}\n' "${APP_VERSION}" > /usr/share/nginx/html/version.json
+USER 101
 
 EXPOSE 8080
 

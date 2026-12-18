@@ -1,0 +1,17 @@
+# Builds the app from this repo and runs it on port 8080. Control it with ./slp (see README).
+services:
+  street-library-paint:
+    build:
+      context: .
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
+    image: street-library-paint:local
+    container_name: street-library-paint
+    ports:
+      - "${SLP_PORT:-8080}:8080"   # host port: set SLP_PORT in a .env file next to this one
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
