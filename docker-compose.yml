@@ -1,0 +1,13 @@
+services:
+  street-library-paint:
+    build: .
+    image: street-library-paint:latest
+    container_name: street-library-paint
+    ports:
+      - "8080:8080"      # change the left number to use a different port on the host
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true

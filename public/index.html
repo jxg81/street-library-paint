@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Paint the Street Library</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --btn: 68px; --gap: 10px; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none;
+    background: linear-gradient(#cfe8ff, #f4f8fb 70%); font-family: -apple-system, system-ui, sans-serif;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  .bar { position: fixed; display: flex; gap: var(--gap); z-index: 2; }
+  #tools { left: max(12px, env(safe-area-inset-left)); top: 50%; transform: translateY(-50%); flex-direction: column; }
+  #top { right: max(12px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top)); }
+  #palette { left: 0; right: 0; margin: 0 auto; width: max-content; bottom: max(14px, env(safe-area-inset-bottom));
+    flex-direction: column; align-items: flex-start; max-width: 96vw;
+    background: rgba(255,255,255,.85); padding: 10px 14px; border-radius: 34px; box-shadow: 0 4px 16px rgba(0,0,0,.15); }
+  button { font: inherit; border: none; cursor: pointer; touch-action: manipulation; }
+  .tool { width: var(--btn); height: var(--btn); border-radius: 20px; background: #fff;
+    box-shadow: 0 3px 10px rgba(0,0,0,.15); display: flex; flex-direction: column; align-items: center;
+    justify-content: center; font-size: 30px; line-height: 1; color: #333; }
+  .tool small { font-size: 12px; margin-top: 4px; font-weight: 600; }
+  .tool.on { background: #ffd54f; box-shadow: 0 0 0 4px #ff9800, 0 3px 10px rgba(0,0,0,.2); }
+  .tool:active { transform: scale(.94); }
+  .wide { width: auto; padding: 0 18px; flex-direction: row; gap: 8px; font-size: 26px; }
+  .wide small { font-size: 17px; margin: 0; }
+  .sizes { display: flex; gap: 6px; }
+  .sizes .tool { width: 31px; height: 50px; border-radius: 14px; }
+  .dot { border-radius: 50%; background: #333; }
+  .swatch { width: 52px; height: 52px; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(0,0,0,.25); }
+  .swatch.on { box-shadow: 0 0 0 4px #fff, 0 0 0 8px #333; transform: scale(1.08); }
+  #hint { position: fixed; left: max(12px, env(safe-area-inset-left)); top: max(14px, env(safe-area-inset-top));
+    font-size: 15px; color: #345; background: rgba(255,255,255,.75); padding: 8px 16px; border-radius: 20px;
+    z-index: 1; pointer-events: none; max-width: 40vw; }
+  .prow { display: flex; gap: inherit; align-items: center; }
+  .sep { width: 2px; height: 40px; background: rgba(0,0,0,.15); margin: 0 4px; }
+  #presets { position: fixed; inset: 0; z-index: 5; background: rgba(20,30,40,.45); display: none;
+    align-items: center; justify-content: center; padding: 20px; }
+  #presets.open { display: flex; }
+  #presets .sheet { background: #fff; border-radius: 28px; padding: 22px 22px 18px; max-width: 760px; width: 100%;
+    max-height: 92vh; overflow: auto; box-shadow: 0 10px 40px rgba(0,0,0,.3); }
+  #presets h2 { margin: 0 0 4px; font-size: 24px; }
+  .surprise { background: #fff8e1; border-radius: 20px; padding: 14px 16px; margin-bottom: 16px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .surprise h3 { width: 100%; margin: 0 !important; }
+  .seg { display: flex; background: #fff; border-radius: 16px; padding: 4px; box-shadow: inset 0 0 0 2px rgba(0,0,0,.08); }
+  .seg button { height: 48px; padding: 0 16px; border-radius: 12px; background: transparent; font-size: 16px; color: #345; }
+  .seg button.on { background: #ffd54f; font-weight: 600; color: #222; }
+  .roll { height: 56px; padding: 0 24px; border-radius: 16px; background: #ff9800; color: #fff; font-size: 19px; font-weight: 700; margin-left: auto; }
+  .roll:active { transform: scale(.96); }
+  #presets h3 { grid-column: 1 / -1; margin: 6px 0 -4px; font-size: 16px; color: #456; }
+  #presets p.sub { margin: 0 0 16px; color: #567; font-size: 15px; }
+  #presets .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+  .card { text-align: left; background: #f6f8fa; border-radius: 20px; padding: 14px 16px; min-height: 120px;
+    box-shadow: inset 0 0 0 2px rgba(0,0,0,.06); }
+  .card:active { transform: scale(.97); }
+  .card b { display: block; font-size: 19px; margin-bottom: 4px; color: #234; }
+  .card i { display: block; font-style: normal; font-size: 13px; color: #678; margin-bottom: 10px; }
+  .card .dots { display: flex; gap: 8px; }
+  .card .dots span { width: 38px; height: 38px; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(0,0,0,.15); }
+  .card .hex { font-size: 11px; color: #789; margin-top: 8px; font-family: ui-monospace, Menlo, monospace; }
+  #presets .close { margin-top: 16px; width: 100%; height: 56px; border-radius: 18px; background: #eef2f5; font-size: 18px; font-weight: 600; }
+  @media (max-width: 900px) { :root { --btn: 60px; } .swatch { width: 40px; height: 40px; } #palette { gap: 6px; padding: 10px; } #hint { display: none; } }
+</style>
+<script type="importmap">{ "imports": { "three": "./three.module.js" } }</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="hint">Two fingers spin it any time · pinch to zoom · lines stretch to the nearest edge</div>
+
+<div id="tools" class="bar">
+  <button class="tool" data-tool="spin"><span>🔄</span><small>Spin</small></button>
+  <button class="tool on" data-tool="fill"><span>🪣</span><small>Fill</small></button>
+  <button class="tool" data-tool="line"><span>📏</span><small>Lines</small></button>
+  <button class="tool" data-tool="brush"><span>🖌️</span><small>Brush</small></button>
+  <div class="sizes">
+    <button class="tool" data-size="small" aria-label="Thin"><span class="dot" style="width:8px;height:8px"></span></button>
+    <button class="tool on" data-size="big" aria-label="Thick"><span class="dot" style="width:18px;height:18px"></span></button>
+  </div>
+  <button class="tool" id="undo"><span>↩️</span><small>Undo</small></button>
+</div>
+
+<div id="top" class="bar">
+  <button class="tool wide" id="doors"><span>🚪</span><small>Open doors</small></button>
+  <button class="tool wide" id="ideas"><span>🎨</span><small>Ideas</small></button>
+  <button class="tool" id="resetView"><span>🎯</span><small>Center</small></button>
+  <button class="tool" id="startOver"><span>🧽</span><small>Clean</small></button>
+</div>
+
+<div id="palette" class="bar"></div>
+
+<div id="presets"><div class="sheet">
+  <h2>Colour ideas</h2>
+  <p class="sub">Tap one to paint the whole library. Each uses just three paints. You can keep painting over it, or Undo.</p>
+  <div class="surprise">
+    <h3>🎲 Surprise me</h3>
+    <div class="seg" id="segColours"><button data-k="2">2 colours</button><button data-k="3" class="on">3 colours</button></div>
+    <div class="seg" id="segStyle"><button data-split="0" class="on">One colour per panel</button><button data-split="1">Split wall panels</button></div>
+    <button class="roll" id="roll">🎲 Roll the dice</button>
+  </div>
+  <div class="grid" id="presetGrid"></div>
+  <button class="close" id="presetsClose">Close</button>
+</div></div>
+
+<script type="module">
+import * as THREE from 'three';
+
+// ---------- settings ----------
+const PALETTE = ['#e53935', '#fb8c00', '#fdd835', '#43a047', '#4fc3f7', '#1e88e5',
+                 '#8e24aa', '#f06292', '#8d6e63', '#ffffff', '#9e9e9e', '#212121'];
+// muted shades of the same twelve, in the same order (second row of the palette)
+const MUTED = ['#b5615a', '#c98b4e', '#d9c26a', '#7e9c76', '#8fb8c9', '#5b7fa3',
+               '#8a7095', '#d497a7', '#a89184', '#efe9dd', '#b3afa6', '#4a4744'];
+const WOOD = '#e8d2a8';          // starting colour: plain timber
+const PX_PER_MM = 1.6, MAX_PX = 1024, MIN_PX = 8;
+const BRUSH_MM = { small: 7, big: 18 };
+const LINE_MM = { small: 2.5, big: 5 };
+const UNDO_LIMIT = 30;
+
+let tool = 'fill', size = 'big', colour = PALETTE[0];
+
+// ---------- renderer and scene ----------
+const canvas = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, 1, 10, 20000);
+let camDist = 2100;
+scene.add(new THREE.AmbientLight(0xffffff, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.5); sun.position.set(600, 1200, 900); scene.add(sun);
+const fill2 = new THREE.DirectionalLight(0xffffff, 0.6); fill2.position.set(-800, -300, -600); scene.add(fill2);
+
+const model = new THREE.Group();            // rotated by the user
+const body = new THREE.Group();             // offset so rotation is about the box centre
+body.position.set(0, -300, 150);
+model.add(body); scene.add(model);
+
+// ---------- paintable faces ----------
+function hexToRGBA(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 255];
+}
+function packed(hex) {  // as a little-endian Uint32 pixel
+  const [r, g, b, a] = hexToRGBA(hex); return ((a << 24) | (b << 16) | (g << 8) | r) >>> 0;
+}
+const faces = [];
+class Face {
+  constructor(wmm, hmm) {
+    this.wmm = wmm; this.hmm = hmm;
+    const s = Math.min(PX_PER_MM, MAX_PX / Math.max(wmm, hmm, 1));
+    this.W = Math.max(MIN_PX, Math.round(wmm * s));
+    this.H = Math.max(MIN_PX, Math.round(hmm * s));
+    this.sx = this.W / Math.max(wmm, 1); this.sy = this.H / Math.max(hmm, 1);
+    this.canvas = document.createElement('canvas');
+    this.canvas.width = this.W; this.canvas.height = this.H;
+    this.ctx = this.canvas.getContext('2d');
+    this.img = this.ctx.createImageData(this.W, this.H);
+    this.px = new Uint32Array(this.img.data.buffer);
+    this.px.fill(packed(WOOD));
+    this.tex = new THREE.CanvasTexture(this.canvas);
+    this.tex.colorSpace = THREE.SRGBColorSpace;
+    this.tex.anisotropy = 4;
+    this.mat = new THREE.MeshLambertMaterial({ map: this.tex });
+    this.flush();
+    faces.push(this);
+  }
+  flush() { this.ctx.putImageData(this.img, 0, 0); this.tex.needsUpdate = true; }
+}
+const dirty = new Set();
+const paintMeshes = [];
+
+// roof line: top of the sides runs from 600 at the front (z=0) to 500 at the back (z=-300)
+const roofY = z => 600 + z / 3;
+
+// a box from absolute coordinates (mm). roof:true makes its top follow the roof line.
+function box(x0, x1, y0, y1, z0, z1, parent = body, { roof = false, role = 'part' } = {}) {
+  const w = x1 - x0, h = y1 - y0, d = z1 - z0;
+  const g = new THREE.BoxGeometry(w, h, d);
+  g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  g.userData.box = true;
+  if (roof) {
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) if (Math.abs(p.getY(i) - y1) < 1e-6) p.setY(i, roofY(p.getZ(i)));
+    g.computeVertexNormals();
+  }
+  // BoxGeometry face order: +x, -x, +y, -y, +z, -z  (u across, v up each face)
+  const dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  return addMesh(g, dims.map(([a, b]) => new Face(a, b)), parent, role);
+}
+function addMesh(g, faceList, parent, role = 'part') {
+  const mesh = new THREE.Mesh(g, faceList.map(f => f.mat));
+  mesh.userData.faces = faceList; mesh.userData.role = role;
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(g, 25),
+    new THREE.LineBasicMaterial({ color: 0x3b2a18, transparent: true, opacity: 0.45 }));
+  mesh.add(edges);
+  parent.add(mesh); paintMeshes.push(mesh);
+  return mesh;
+}
+
+// ---------- the street library (mm; front of the box is z = 0, back z = -300) ----------
+box(-237, -225, 0, 600, -300, 0, body, { roof: true, role: 'side' });    // left side
+box(225, 237, 0, 600, -300, 0, body, { roof: true, role: 'side' });      // right side
+box(-225, 225, 20, 32, -288, -8, body, { role: 'base' });                 // base, raised 20 mm
+box(-225, 225, 0, 500, -300, -288, body, { roof: true, role: 'back' });   // back
+box(-225, 225, 500, 600, -12, 0, body, { roof: true, role: 'header' });   // header above the doors
+box(-225, 225, 290, 302, -288, -20, body, { role: 'shelf' });             // full-width shelf
+
+// roof: 550 x 400 x 12, sloping down to the back, overhanging the front and sides
+{
+  const a = Math.atan(100 / 300), zc = 40 - 200 * Math.cos(a);
+  const roof = new THREE.Group();
+  roof.position.set(0, roofY(zc) + 6 / Math.cos(a), zc);
+  roof.rotation.x = -a;
+  body.add(roof);
+  box(-275, 275, -6, 6, -200, 200, roof, { role: 'roof' });
+}
+
+// doors: two framed doors with a clear window, hinged on the outer edges
+const doors = [];
+function makeDoor(side) {                       // side -1 = left, +1 = right
+  const pivot = new THREE.Group();
+  pivot.position.set(side * 225, 0, 0);
+  body.add(pivot);
+  const W = 224, y0 = 20, y1 = 498, F = 42;     // door width, bottom, top, frame width
+  const xa = side < 0 ? 0 : -W, xb = side < 0 ? W : 0;   // door spans from the hinge inward
+  box(xa, xb, y0, y0 + F, -12, 0, pivot, { role: 'rail' });               // bottom rail
+  box(xa, xb, y1 - F, y1, -12, 0, pivot, { role: 'rail' });               // top rail
+  box(xa, xa + F, y0 + F, y1 - F, -12, 0, pivot, { role: 'stile' });     // stiles
+  box(xb - F, xb, y0 + F, y1 - F, -12, 0, pivot, { role: 'stile' });
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(W - 2 * F, y1 - y0 - 2 * F),
+    new THREE.MeshBasicMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }));
+  glass.position.set((xa + xb) / 2, (y0 + y1) / 2, -6);
+  pivot.add(glass);
+  // book-shaped knob on a post, near the meeting edge
+  const kx = side < 0 ? W - 21 : -W + 21, ky = 270;
+  const post = new THREE.CylinderGeometry(8, 8, 18, 24);
+  post.rotateX(Math.PI / 2); post.translate(kx, ky, 9);
+  addMesh(post, [new Face(50, 18), new Face(16, 16), new Face(16, 16)], pivot, 'knob');
+  box(kx - 14, kx + 14, ky - 18, ky + 18, 18, 30, pivot, { role: 'knob' });
+  doors.push({ pivot, side, angle: 0 });
+}
+makeDoor(-1); makeDoor(1);
+
+let doorsOpen = false, doorTarget = 0;
+const doorBtn = document.getElementById('doors');
+doorBtn.onclick = () => {
+  doorsOpen = !doorsOpen; doorTarget = doorsOpen ? 1 : 0;
+  doorBtn.querySelector('small').textContent = doorsOpen ? 'Close doors' : 'Open doors';
+};
+
+// ---------- view ----------
+const START_Q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.28, -0.55, 0, 'XYZ'));
+const fitDist = () => 2300 * Math.max(1, 1.25 / camera.aspect);   // farther back on a tall (portrait) screen
+function resetView() { model.quaternion.copy(START_Q); camDist = fitDist(); }
+resetView();
+document.getElementById('resetView').onclick = resetView;
+function rotateBy(dx, dy) {
+  const k = 0.008;
+  model.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), dx * k));
+  model.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), dy * k));
+}
+function zoomBy(f) { camDist = Math.min(5000, Math.max(700, camDist * f)); }
+
+// ---------- painting primitives (pixel exact, no anti-aliasing, so fills stop at lines) ----------
+function stamp(face, cx, cy, rmm, val) {
+  const rx = Math.max(1, rmm * face.sx), ry = Math.max(1, rmm * face.sy);
+  const x0 = Math.max(0, Math.floor(cx - rx)), x1 = Math.min(face.W - 1, Math.ceil(cx + rx));
+  const y0 = Math.max(0, Math.floor(cy - ry)), y1 = Math.min(face.H - 1, Math.ceil(cy + ry));
+  for (let y = y0; y <= y1; y++) {
+    const dy = (y + 0.5 - cy) / ry;
+    for (let x = x0; x <= x1; x++) {
+      const dx = (x + 0.5 - cx) / rx;
+      if (dx * dx + dy * dy <= 1) face.px[y * face.W + x] = val;
+    }
+  }
+  dirty.add(face);
+}
+function strokeLine(face, a, b, rmm, val) {
+  const step = Math.max(0.5, Math.min(rmm * face.sx, rmm * face.sy) * 0.4);
+  const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / step));
+  for (let i = 0; i <= n; i++) stamp(face, a.x + (b.x - a.x) * i / n, a.y + (b.y - a.y) * i / n, rmm, val);
+}
+function floodFill(face, sx, sy, val) {
+  const { W, H, px } = face;
+  sx = Math.min(W - 1, Math.max(0, Math.floor(sx))); sy = Math.min(H - 1, Math.max(0, Math.floor(sy)));
+  const target = px[sy * W + sx];
+  if (target === val) return;
+  const stack = [sx, sy];
+  while (stack.length) {
+    const y = stack.pop(), x0 = stack.pop();
+    let x = x0;
+    while (x > 0 && px[y * W + x - 1] === target) x--;
+    let up = false, down = false;
+    for (; x < W && px[y * W + x] === target; x++) {
+      px[y * W + x] = val;
+      if (y > 0) { const t = px[(y - 1) * W + x] === target; if (t && !up) { stack.push(x, y - 1); up = true; } else if (!t) up = false; }
+      if (y < H - 1) { const t = px[(y + 1) * W + x] === target; if (t && !down) { stack.push(x, y + 1); down = true; } else if (!t) down = false; }
+    }
+  }
+  dirty.add(face);
+}
+
+// Stretch a line past its ends until it meets the edge of the face or something already
+// painted a different colour (another line), so a drawn line always splits the area cleanly.
+function extendEnd(face, src, from, to, rmm) {
+  const dx = to.x - from.x, dy = to.y - from.y, len = Math.hypot(dx, dy);
+  if (len < 1) return to;
+  const ux = dx / len, uy = dy / len, { W, H } = face;
+  const r = Math.max(rmm * face.sx, rmm * face.sy) + 1;
+  let x = to.x + ux * r, y = to.y + uy * r;
+  if (x < 0 || y < 0 || x >= W || y >= H) return to;
+  const c0 = src[Math.floor(y) * W + Math.floor(x)];
+  while (true) {
+    const nx = x + ux, ny = y + uy;
+    if (nx < 0 || ny < 0 || nx >= W || ny >= H) return { x: Math.min(W, Math.max(0, nx)), y: Math.min(H, Math.max(0, ny)) };
+    if (src[Math.floor(ny) * W + Math.floor(nx)] !== c0) return { x: nx, y: ny };
+    x = nx; y = ny;
+  }
+}
+function drawRulerLine(face, src, a, b, rmm, val) {
+  if (Math.hypot(b.x - a.x, b.y - a.y) < 2) return;
+  const B = extendEnd(face, src, a, b, rmm), A = extendEnd(face, src, b, a, rmm);
+  strokeLine(face, A, B, rmm, val);
+}
+
+// ---------- undo ----------
+const undoStack = [];
+let action = null;                  // Map(face -> saved pixels) for the action in progress
+function beginAction() { action = new Map(); }
+function touch(face) { if (action && !action.has(face)) action.set(face, face.px.slice()); }
+function commitAction() {
+  if (action && action.size) { undoStack.push(action); if (undoStack.length > UNDO_LIMIT) undoStack.shift(); }
+  action = null;
+}
+function revert(map) { for (const [f, saved] of map) { f.px.set(saved); dirty.add(f); } }
+function cancelAction() { if (action) revert(action); action = null; }
+document.getElementById('undo').onclick = () => { const a = undoStack.pop(); if (a) revert(a); };
+document.getElementById('startOver').onclick = () => {
+  if (!confirm('Wash off all the paint and start again?')) return;
+  beginAction(); const wood = packed(WOOD);
+  for (const f of faces) { touch(f); f.px.fill(wood); dirty.add(f); }
+  commitAction();
+};
+
+// ---------- picking ----------
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+function pick(clientX, clientY, onlyMesh = null) {
+  const r = canvas.getBoundingClientRect();
+  ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObjects(onlyMesh ? [onlyMesh] : paintMeshes, false);
+  const h = hits[0];
+  if (!h || !h.uv || !h.face) return null;
+  const face = h.object.userData.faces[h.face.materialIndex];
+  return { mesh: h.object, mi: h.face.materialIndex, face, x: h.uv.x * face.W, y: (1 - h.uv.y) * face.H };
+}
+
+// ---------- pointer handling ----------
+// One finger paints with the chosen tool (or spins with the Spin tool).
+// Two fingers always spin and pinch-zoom; a stroke already started is cancelled.
+const pointers = new Map();
+let mode = 'idle';                  // idle | pending | painting | rotate | gesture | blocked
+let start = null, last = null, lineStart = null, lineSnap = null, gestureMid = null, gestureDist = 0;
+
+function mid() { const p = [...pointers.values()]; return { x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2, d: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) }; }
+function paintVal() { return packed(colour); }
+
+function beginPaint(e) {
+  beginAction(); mode = 'painting';
+  if (tool === 'brush') {
+    const h = pick(start.x, start.y);
+    if (h) { touch(h.face); stamp(h.face, h.x, h.y, BRUSH_MM[size], paintVal()); }
+    last = h; continuePaint(e);
+  } else if (tool === 'line') {
+    lineStart = pick(start.x, start.y);
+    if (lineStart) { touch(lineStart.face); lineSnap = lineStart.face.px.slice(); }
+    continuePaint(e);
+  }
+}
+function continuePaint(e) {
+  if (tool === 'brush') {
+    const h = pick(e.clientX, e.clientY);
+    if (h) {
+      touch(h.face);
+      if (last && last.face === h.face) strokeLine(h.face, last, h, BRUSH_MM[size], paintVal());
+      else stamp(h.face, h.x, h.y, BRUSH_MM[size], paintVal());
+    }
+    last = h;
+  } else if (tool === 'line' && lineStart) {
+    const h = pick(e.clientX, e.clientY, lineStart.mesh);
+    if (h && h.mi === lineStart.mi) last = h;
+    if (last && last.face === lineStart.face) {
+      lineStart.face.px.set(lineSnap);                               // redraw the preview line
+      drawRulerLine(lineStart.face, lineSnap, lineStart, last, LINE_MM[size], paintVal());
+    }
+  }
+}
+
+canvas.addEventListener('pointerdown', e => {
+  canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 2) {
+    if (mode === 'painting') cancelAction();
+    mode = 'gesture'; const m = mid(); gestureMid = m; gestureDist = m.d; return;
+  }
+  if (pointers.size > 2) return;
+  start = { x: e.clientX, y: e.clientY, moved: 0 }; last = null; lineStart = null;
+  mode = (tool === 'spin' || e.button === 2) ? 'rotate' : 'pending';
+});
+canvas.addEventListener('pointermove', e => {
+  const p = pointers.get(e.pointerId); if (!p) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  p.x = e.clientX; p.y = e.clientY;
+  if (mode === 'gesture' && pointers.size === 2) {
+    const m = mid();
+    rotateBy(m.x - gestureMid.x, m.y - gestureMid.y);
+    if (gestureDist > 20 && m.d > 20) zoomBy(gestureDist / m.d);
+    gestureMid = m; gestureDist = m.d;
+  } else if (mode === 'rotate') {
+    rotateBy(dx, dy);
+  } else if (mode === 'pending') {
+    start.moved = Math.max(start.moved, Math.hypot(e.clientX - start.x, e.clientY - start.y));
+    if (tool !== 'fill' && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6) beginPaint(e);
+  } else if (mode === 'painting') {
+    continuePaint(e);
+  }
+});
+function endPointer(e) {
+  if (!pointers.has(e.pointerId)) return;
+  pointers.delete(e.pointerId);
+  if (mode === 'gesture') { mode = pointers.size ? 'blocked' : 'idle'; return; }
+  if (pointers.size) return;
+  if (e.type === 'pointerup') {
+    if (mode === 'pending' && start.moved < 25) {
+      const h = pick(start.x, start.y);
+      if (h) {
+        beginAction(); touch(h.face);
+        if (tool === 'fill') floodFill(h.face, h.x, h.y, paintVal());
+        else if (tool === 'brush') stamp(h.face, h.x, h.y, BRUSH_MM[size], paintVal());
+        commitAction();
+      }
+    } else if (mode === 'painting') commitAction();
+  } else if (mode === 'painting') cancelAction();
+  mode = 'idle';
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('wheel', e => { e.preventDefault(); zoomBy(Math.exp(e.deltaY * 0.0015)); }, { passive: false });
+document.addEventListener('gesturestart', e => e.preventDefault());
+document.addEventListener('dblclick', e => e.preventDefault());
+
+// ---------- colour ideas (presets) ----------
+// Each preset uses three paints: A main walls, B trim, C accent.
+// paint(role, info) returns a colour for the whole face, or a function of the
+// point p (mm, front of box z = 0) for faces split into panels by divider lines.
+const LINE = 6;                                   // divider line width in mm, painted in the trim colour
+const near = (v, at) => Math.abs(v - at) < LINE / 2;
+function simple(A, B, C, { roof, inside, knob = C }) {
+  return (role, f) => {
+    if (role === 'knob') return knob;
+    if (role === 'rail' || role === 'stile') return B;
+    if (role === 'roof') return roof;
+    if (role === 'shelf') return inside;
+    if (f.edge) return B;
+    if (role === 'header') return f.outward ? B : inside;
+    return f.outward ? A : inside;
+  };
+}
+const PRESETS = [
+  { group: 'Street friendly', name: 'Sage garden', note: 'One colour per face. Sunny yellow inside.',
+    colours: ['#8C9C7E', '#EFE8D8', '#D8A23A'],
+    paint: simple('#8C9C7E', '#EFE8D8', '#D8A23A', { roof: '#EFE8D8', inside: '#D8A23A' }) },
+  { name: 'Navy & sunshine', note: 'One colour per face. Classic and bold.',
+    colours: ['#2E3B52', '#F4F1EA', '#F0B63A'],
+    paint: simple('#2E3B52', '#F4F1EA', '#F0B63A', { roof: '#F4F1EA', inside: '#F0B63A' }) },
+  { name: 'Terracotta & teal', note: 'One colour per face. Warm and earthy.',
+    colours: ['#B5603F', '#F1E6D2', '#2F7C7A'],
+    paint: simple('#B5603F', '#F1E6D2', '#2F7C7A', { roof: '#2F7C7A', inside: '#F1E6D2' }) },
+  { name: 'Duck egg & coral', note: 'One colour per face. Soft and playful.',
+    colours: ['#9DBFC9', '#F7F5F0', '#E7735A'],
+    paint: simple('#9DBFC9', '#F7F5F0', '#E7735A', { roof: '#F7F5F0', inside: '#E7735A' }) },
+  { name: 'Book spines', note: 'Split panels: striped sides and a header of book spines.',
+    colours: ['#2E5E66', '#F1EADB', '#D9A23C'],
+    paint: (role, f) => {
+      const [A, B, C] = ['#2E5E66', '#F1EADB', '#D9A23C'];
+      if (role === 'knob') return C;
+      if (role === 'rail' || role === 'stile' || role === 'shelf') return B;
+      if (role === 'roof') return A;
+      if (f.edge) return B;
+      if (!f.outward) return B;
+      if (role === 'side') return p => {                          // four spines, front to back
+        const z = -p.z, cuts = [75, 150, 225];
+        if (cuts.some(c => near(z, c))) return B;
+        return cuts.filter(c => z > c).length % 2 ? C : A;
+      };
+      if (role === 'header') return p => {                        // a row of books of different widths
+        const cuts = [-160, -112, -52, 0, 44, 108, 158];
+        if (cuts.some(c => near(p.x, c))) return B;
+        return [A, C, B, A, C, A, B, C][cuts.filter(c => p.x > c).length];
+      };
+      return A;
+    } },
+  { name: 'Garden & sky', note: 'Split panels: grass below, sky above, white trim.',
+    colours: ['#4E6E58', '#9CC6DB', '#F5F3EE'],
+    paint: (role, f) => {
+      const [G, S, W] = ['#4E6E58', '#9CC6DB', '#F5F3EE'];
+      if (role === 'knob') return S;
+      if (role === 'rail') return W;
+      if (role === 'stile') return G;
+      if (role === 'roof' || role === 'shelf') return W;
+      if (f.edge) return W;
+      if (!f.outward) return W;
+      if (role === 'side' || role === 'back') return p => near(p.y, 300) ? W : (p.y < 300 ? G : S);
+      if (role === 'header') return p => (near(p.x, -75) || near(p.x, 75)) ? W : (Math.abs(p.x) < 75 ? W : S);
+      return G;
+    } },
+  { group: 'Bright and fun', name: 'Primary pop', note: 'One colour per face. Blue, sunshine yellow and a red surprise inside.',
+    colours: ['#1E88E5', '#FDD835', '#E53935'],
+    paint: simple('#1E88E5', '#FDD835', '#E53935', { roof: '#FDD835', inside: '#E53935' }) },
+  { name: 'Watermelon', note: 'One colour per face. Green rind outside, white trim, pink fruit inside.',
+    colours: ['#43A047', '#FFFFFF', '#F06292'],
+    paint: simple('#43A047', '#FFFFFF', '#F06292', { roof: '#43A047', inside: '#F06292' }) },
+  { name: 'Circus tent', note: 'Split panels: red and cream stripes all round, yellow roof and doors.',
+    colours: ['#E53935', '#FFF6E0', '#FDD835'],
+    paint: (role, f) => {
+      const [R, Cr, Y] = ['#E53935', '#FFF6E0', '#FDD835'];
+      if (role === 'knob') return R;
+      if (role === 'rail' || role === 'stile' || role === 'roof') return Y;
+      if (f.edge) return Y;
+      if (!f.outward || role === 'shelf') return Y;
+      const stripe = v => Math.floor(v / 50) % 2 ? Cr : R;   // 50 mm stripes
+      if (role === 'side') return p => stripe(-p.z);
+      if (role === 'back' || role === 'header') return p => stripe(p.x + 225);
+      return R;
+    } },
+];
+
+// ---------- surprise me: random designs ----------
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pickOne = arr => arr[Math.floor(Math.random() * arr.length)];
+const shuffle = arr => { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const hex2 = v => Math.round(v).toString(16).padStart(2, '0');
+function hsl(h, s, l) {           // h 0-360, s and l 0-1
+  const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return '#' + hex2(f(0) * 255) + hex2(f(8) * 255) + hex2(f(4) * 255);
+}
+const rgbDist = (a, b) => { const x = hexToRGBA(a), y = hexToRGBA(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); };
+function randomColours(k) {
+  // half the time a paint from the palette or the presets, half the time a completely random colour
+  const pool = [...new Set([...PALETTE, ...MUTED, ...PRESETS.flatMap(p => p.colours)])];
+  const out = [];
+  for (let tries = 0; out.length < k && tries < 500; tries++) {
+    const c = Math.random() < 0.5 ? pickOne(pool) : hsl(rnd(0, 360), rnd(0.25, 0.95), rnd(0.25, 0.88));
+    if (out.every(o => rgbDist(o, c) > 70)) out.push(c);
+  }
+  return out;
+}
+// a random pattern of panels for one wall: returns (a, b) in mm -> { r: region number, line: on a divider }
+function randomPattern(Wmm, Hmm) {
+  const L = LINE / 2;
+  const cutsAlong = (len, n) => {                       // n cuts, evenly spaced or random widths
+    if (Math.random() < 0.5) return Array.from({ length: n }, (_, i) => len * (i + 1) / (n + 1));
+    return Array.from({ length: n }, () => rnd(0.12, 0.88) * len).sort((x, y) => x - y);
+  };
+  const kind = pickOne(['stripes', 'bands', 'diagonal', 'grid', 'slants']);
+  if (kind === 'stripes' || kind === 'bands') {
+    const len = kind === 'stripes' ? Wmm : Hmm, cuts = cutsAlong(len, 1 + Math.floor(Math.random() * 5));
+    return (a, b) => { const t = kind === 'stripes' ? a : b;
+      return { r: cuts.filter(c => t > c).length, line: cuts.some(c => Math.abs(t - c) < L) }; };
+  }
+  if (kind === 'diagonal') {                            // one or two parallel slanted cuts
+    const ang = rnd(-70, 70) * Math.PI / 180, cx = Math.cos(ang), cy = Math.sin(ang);
+    const span = Math.abs(Wmm * cx) + Math.abs(Hmm * cy), lo = Math.min(0, Wmm * cx) + Math.min(0, Hmm * cy);
+    const cuts = cutsAlong(span, 1 + Math.floor(Math.random() * 2)).map(c => c + lo);
+    return (a, b) => { const t = a * cx + b * cy;
+      return { r: cuts.filter(c => t > c).length, line: cuts.some(c => Math.abs(t - c) < L) }; };
+  }
+  if (kind === 'grid') {                                // chequerboard, 2-3 each way
+    const xs = cutsAlong(Wmm, 1 + Math.floor(Math.random() * 2)), ys = cutsAlong(Hmm, 1 + Math.floor(Math.random() * 2));
+    return (a, b) => ({ r: xs.filter(c => a > c).length + ys.filter(c => b > c).length,
+      line: xs.some(c => Math.abs(a - c) < L) || ys.some(c => Math.abs(b - c) < L) });
+  }
+  const ang = rnd(20, 70) * (Math.random() < 0.5 ? 1 : -1) * Math.PI / 180, w = rnd(45, 110);   // slanted stripes
+  const cx = Math.cos(ang), cy = Math.sin(ang), off = rnd(0, w);
+  return (a, b) => { const t = a * cx + b * cy + off + 2000, m = t % w;
+    return { r: Math.floor(t / w), line: m < L || m > w - L }; };
+}
+function randomPreset(k, split) {
+  let cols = randomColours(k);
+  while (cols.length < k) cols.push(hsl(rnd(0, 360), 0.7, 0.5));
+  const keys = ['sideL', 'sideR', 'back', 'header', 'roof', 'rail', 'stile', 'knob', 'inside', 'shelf', 'edge', 'base'];
+  let pick;
+  for (let tries = 0; tries < 100; tries++) {           // every chosen colour gets used somewhere
+    pick = Object.fromEntries(keys.map(key => [key, pickOne(cols)]));
+    if (cols.every(c => Object.values(pick).includes(c))) break;
+  }
+  const walls = {};
+  if (split) for (const [key, Wmm, Hmm] of [['sideL', 300, 600], ['sideR', 300, 600], ['back', 450, 500]]) {
+    const order = shuffle(cols), pat = randomPattern(Wmm, Hmm), lineCol = pickOne(cols);
+    walls[key] = { Wmm, Hmm, fn: p => {
+      const a = key === 'back' ? p.x + 225 : -p.z, b = p.y;      // mm across and up the wall
+      const q = pat(a, b);
+      return q.line ? lineCol : order[((q.r % k) + k) % k];
+    } };
+  }
+  return {
+    name: 'Surprise', colours: cols,
+    paint: (role, f) => {
+      if (role === 'knob' || role === 'rail' || role === 'stile' || role === 'roof' || role === 'shelf') return pick[role];
+      if (f.edge) return pick.edge;
+      if (!f.outward) return pick.inside;
+      let key = null;
+      if (role === 'side') key = f.n.x < 0 ? 'sideL' : 'sideR';
+      else if (role === 'back') key = 'back';
+      else if (role === 'header') key = 'header';
+      else if (role === 'base') key = 'base';
+      if (key && walls[key]) return walls[key].fn;
+      return pick[key || 'inside'];
+    },
+  };
+}
+
+const packCache = new Map();
+const pk = hex => { let v = packCache.get(hex); if (v === undefined) { v = packed(hex); packCache.set(hex, v); } return v; };
+const CENTRE = new THREE.Vector3(0, 300, -150);
+function applyPreset(preset) {
+  // work in the box's own coordinates with the doors shut
+  const saved = doors.map(d => d.pivot.rotation.y);
+  doors.forEach(d => { d.pivot.rotation.y = 0; });
+  body.updateMatrixWorld(true);
+  const toBody = new THREE.Matrix4().copy(body.matrixWorld).invert();
+  beginAction();
+  for (const mesh of paintMeshes) {
+    const role = mesh.userData.role, g = mesh.geometry;
+    const M = new THREE.Matrix4().multiplyMatrices(toBody, mesh.matrixWorld);
+    mesh.userData.faces.forEach((face, i) => {
+      touch(face); dirty.add(face);
+      if (!g.userData.box) { face.px.fill(pk(preset.paint(role, { edge: false, outward: true }))); return; }
+      // the face's four corners in box coordinates, keyed by their uv corner
+      const pos = g.attributes.position, uv = g.attributes.uv, nrm = g.attributes.normal, c = {};
+      for (let k = 4 * i; k < 4 * i + 4; k++)
+        c[`${Math.round(uv.getX(k))}${Math.round(uv.getY(k))}`] = new THREE.Vector3().fromBufferAttribute(pos, k).applyMatrix4(M);
+      const n = new THREE.Vector3().fromBufferAttribute(nrm, 4 * i).transformDirection(M);
+      const mid = c['00'].clone().add(c['11']).multiplyScalar(0.5);
+      const info = { outward: n.dot(mid.clone().sub(CENTRE)) > 0, edge: Math.min(face.wmm, face.hmm) <= 13, n, mid };
+      const res = preset.paint(role, info);
+      if (typeof res === 'string') { face.px.fill(pk(res)); return; }
+      const p = new THREE.Vector3(), { W, H } = face;
+      for (let y = 0; y < H; y++) {
+        const v = 1 - (y + 0.5) / H;
+        for (let x = 0; x < W; x++) {
+          const u = (x + 0.5) / W;
+          p.set(0, 0, 0)
+            .addScaledVector(c['00'], (1 - u) * (1 - v)).addScaledVector(c['10'], u * (1 - v))
+            .addScaledVector(c['01'], (1 - u) * v).addScaledVector(c['11'], u * v);
+          face.px[y * W + x] = pk(res(p));
+        }
+      }
+    });
+  }
+  commitAction();
+  doors.forEach((d, k) => { d.pivot.rotation.y = saved[k]; });
+  setPresetSwatches(preset.colours);
+}
+
+// ---------- toolbar ----------
+document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => {
+  tool = b.dataset.tool;
+  document.querySelectorAll('[data-tool]').forEach(x => x.classList.toggle('on', x === b));
+});
+document.querySelectorAll('[data-size]').forEach(b => b.onclick = () => {
+  size = b.dataset.size;
+  document.querySelectorAll('[data-size]').forEach(x => x.classList.toggle('on', x === b));
+});
+const pal = document.getElementById('palette');
+const rowBright = document.createElement('div'), rowMuted = document.createElement('div');
+rowBright.className = rowMuted.className = 'prow'; pal.append(rowBright, rowMuted);
+[[PALETTE, rowBright], [MUTED, rowMuted]].forEach(([cols, row], r) => cols.forEach((c, i) => {
+  const s = document.createElement('button');
+  s.className = 'swatch' + (r === 0 && i === 0 ? ' on' : ''); s.style.background = c; s.setAttribute('aria-label', c);
+  s.onclick = () => { colour = c; pal.querySelectorAll('.swatch').forEach(x => x.classList.toggle('on', x === s)); };
+  row.appendChild(s);
+}));
+
+// the chosen idea's three paints join the end of the muted row, so painting can carry on in them
+const extra = document.createElement('span'); extra.style.display = 'contents'; rowMuted.appendChild(extra);
+function selectSwatch(s, c) { colour = c; pal.querySelectorAll('.swatch').forEach(x => x.classList.toggle('on', x === s)); }
+function setPresetSwatches(cols) {
+  extra.innerHTML = '<span class="sep"></span>';
+  cols.forEach(c => {
+    const s = document.createElement('button'); s.className = 'swatch'; s.style.background = c; s.setAttribute('aria-label', c);
+    s.onclick = () => selectSwatch(s, c); extra.appendChild(s);
+  });
+}
+const presetsEl = document.getElementById('presets'), grid = document.getElementById('presetGrid');
+let lastGroup = null;
+PRESETS.forEach(pr => {
+  if (pr.group && pr.group !== lastGroup) {
+    lastGroup = pr.group;
+    const h = document.createElement('h3'); h.textContent = pr.group; grid.appendChild(h);
+  }
+  const b = document.createElement('button'); b.className = 'card';
+  b.innerHTML = `<b>${pr.name}</b><i>${pr.note}</i><div class="dots">${pr.colours.map(c => `<span style="background:${c}"></span>`).join('')}</div>` +
+                `<div class="hex">${pr.colours.join('  ')}</div>`;
+  b.onclick = () => { applyPreset(pr); presetsEl.classList.remove('open'); };
+  grid.appendChild(b);
+});
+let surpriseK = 3, surpriseSplit = false;
+function seg(id, onPick) {
+  const el = document.getElementById(id);
+  el.querySelectorAll('button').forEach(b => b.onclick = () => {
+    el.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); onPick(b);
+  });
+}
+seg('segColours', b => { surpriseK = +b.dataset.k; });
+seg('segStyle', b => { surpriseSplit = b.dataset.split === '1'; });
+document.getElementById('roll').onclick = () => { applyPreset(randomPreset(surpriseK, surpriseSplit)); presetsEl.classList.remove('open'); };
+document.getElementById('ideas').onclick = () => presetsEl.classList.add('open');
+document.getElementById('presetsClose').onclick = () => presetsEl.classList.remove('open');
+presetsEl.addEventListener('pointerdown', e => { if (e.target === presetsEl) presetsEl.classList.remove('open'); });
+
+// ---------- loop ----------
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize); resize(); resetView();
+let lastT = performance.now();
+function frame(t) {
+  const dt = Math.min(0.05, (t - lastT) / 1000); lastT = t;
+  for (const d of doors) {
+    d.angle += (doorTarget - d.angle) * Math.min(1, dt * 6);
+    d.pivot.rotation.y = d.side * d.angle * THREE.MathUtils.degToRad(110);   // swing outward
+  }
+  for (const f of dirty) f.flush();
+  dirty.clear();
+  camera.position.set(0, 0, camDist); camera.lookAt(0, 0, 0);
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+window.__app = { PRESETS, applyPreset, randomPreset, pick, faces, model, setTool: t => document.querySelector(`[data-tool="${t}"]`).click(),
+  setColour: i => pal.querySelectorAll('.swatch')[i].click(), doorBtn, undoStack, camera };
+</script>
+</body>
+</html>
