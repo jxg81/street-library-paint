@@ -37,6 +37,22 @@
     font-size: 15px; color: #345; background: rgba(255,255,255,.75); padding: 8px 16px; border-radius: 20px;
     z-index: 1; pointer-events: none; max-width: 40vw; }
   .prow { display: flex; gap: inherit; align-items: center; }
+  #stripeOpts { position: fixed; z-index: 3; display: none; flex-direction: column; gap: 10px; width: 196px;
+    left: calc(max(12px, env(safe-area-inset-left)) + var(--btn) + 14px); top: 50%; transform: translateY(-50%);
+    background: rgba(255,255,255,.95); padding: 12px; border-radius: 22px; box-shadow: 0 4px 16px rgba(0,0,0,.18); }
+  #stripeOpts.open { display: flex; }
+  #stripeOpts .sl { font-size: 13px; color: #456; text-align: center; }
+  #stripeOpts .seg { justify-content: space-between; }
+  #stripeOpts .seg button { flex: 1; padding: 0 6px; }
+  .ic { display: inline-block; width: 26px; height: 22px; vertical-align: middle; }
+  .ic.v { background: repeating-linear-gradient(90deg, #333 0 4px, transparent 4px 9px); }
+  .ic.h { background: repeating-linear-gradient(0deg, #333 0 4px, transparent 4px 8px); }
+  .ic.d { background: repeating-linear-gradient(45deg, #333 0 3px, transparent 3px 8px); }
+  .cnt { display: flex; align-items: center; justify-content: space-between; background: #fff; border-radius: 16px;
+    box-shadow: inset 0 0 0 2px rgba(0,0,0,.08); padding: 4px; }
+  .cnt button { width: 52px; height: 48px; border-radius: 12px; background: #eef2f5; font-size: 26px; }
+  .cnt b { font-size: 24px; }
+  .allw { height: 52px; border-radius: 16px; background: #ff9800; color: #fff; font-size: 17px; font-weight: 700; }
   .sep { width: 2px; height: 40px; background: rgba(0,0,0,.15); margin: 0 4px; }
   #presets { position: fixed; inset: 0; z-index: 5; background: rgba(20,30,40,.45); display: none;
     align-items: center; justify-content: center; padding: 20px; }
@@ -76,6 +92,7 @@
   <button class="tool on" data-tool="fill"><span>🪣</span><small>Fill</small></button>
   <button class="tool" data-tool="line"><span>📏</span><small>Lines</small></button>
   <button class="tool" data-tool="brush"><span>🖌️</span><small>Brush</small></button>
+  <button class="tool" data-tool="stripes"><span>🦓</span><small>Stripes</small></button>
   <div class="sizes">
     <button class="tool" data-size="small" aria-label="Thin"><span class="dot" style="width:8px;height:8px"></span></button>
     <button class="tool on" data-size="big" aria-label="Thick"><span class="dot" style="width:18px;height:18px"></span></button>
@@ -91,6 +108,18 @@
 </div>
 
 <div id="palette" class="bar"></div>
+
+<div id="stripeOpts">
+  <div class="sl">Tap a wall to stripe it</div>
+  <div class="seg sdir">
+    <button data-dir="v" class="on" aria-label="Up and down"><span class="ic v"></span></button>
+    <button data-dir="h" aria-label="Across"><span class="ic h"></span></button>
+    <button data-dir="d" aria-label="Slanted"><span class="ic d"></span></button>
+  </div>
+  <div class="cnt"><button id="sMinus" aria-label="Fewer stripes">−</button><b id="sCount">4</b><button id="sPlus" aria-label="More stripes">+</button></div>
+  <div class="seg swid"><button data-w="thin">Thin</button><button data-w="bold" class="on">Bold</button></div>
+  <button class="allw" id="sAll">All walls</button>
+</div>
 
 <div id="presets"><div class="sheet">
   <h2>Colour ideas</h2>
@@ -149,8 +178,8 @@ function packed(hex) {  // as a little-endian Uint32 pixel
 }
 const faces = [];
 class Face {
-  constructor(wmm, hmm) {
-    this.wmm = wmm; this.hmm = hmm;
+  constructor(wmm, hmm, base = WOOD) {
+    this.wmm = wmm; this.hmm = hmm; this.base = base; this.owner = null;
     const s = Math.min(PX_PER_MM, MAX_PX / Math.max(wmm, hmm, 1));
     this.W = Math.max(MIN_PX, Math.round(wmm * s));
     this.H = Math.max(MIN_PX, Math.round(hmm * s));
@@ -160,7 +189,7 @@ class Face {
     this.ctx = this.canvas.getContext('2d');
     this.img = this.ctx.createImageData(this.W, this.H);
     this.px = new Uint32Array(this.img.data.buffer);
-    this.px.fill(packed(WOOD));
+    this.px.fill(packed(base));
     this.tex = new THREE.CanvasTexture(this.canvas);
     this.tex.colorSpace = THREE.SRGBColorSpace;
     this.tex.anisotropy = 4;
@@ -171,13 +200,18 @@ class Face {
   flush() { this.ctx.putImageData(this.img, 0, 0); this.tex.needsUpdate = true; }
 }
 const dirty = new Set();
+// printed parts in a single filament colour: Fill recolours the whole part
+const solids = [];
+class SolidPart {
+  constructor(hex) { this.solid = true; this.base = hex; this.mat = new THREE.MeshLambertMaterial({ color: hex }); solids.push(this); }
+}
 const paintMeshes = [];
 
 // roof line: top of the sides runs from 600 at the front (z=0) to 500 at the back (z=-300)
 const roofY = z => 600 + z / 3;
 
 // a box from absolute coordinates (mm). roof:true makes its top follow the roof line.
-function box(x0, x1, y0, y1, z0, z1, parent = body, { roof = false, role = 'part' } = {}) {
+function box(x0, x1, y0, y1, z0, z1, parent = body, { roof = false, role = 'part', base = WOOD } = {}) {
   const w = x1 - x0, h = y1 - y0, d = z1 - z0;
   const g = new THREE.BoxGeometry(w, h, d);
   g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
@@ -189,7 +223,7 @@ function box(x0, x1, y0, y1, z0, z1, parent = body, { roof = false, role = 'part
   }
   // BoxGeometry face order: +x, -x, +y, -y, +z, -z  (u across, v up each face)
   const dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
-  return addMesh(g, dims.map(([a, b]) => new Face(a, b)), parent, role);
+  return addMesh(g, dims.map(([a, b]) => new Face(a, b, base)), parent, role);
 }
 function addMesh(g, faceList, parent, role = 'part') {
   const mesh = new THREE.Mesh(g, faceList.map(f => f.mat));
@@ -207,7 +241,34 @@ box(225, 237, 0, 600, -300, 0, body, { roof: true, role: 'side' });      // righ
 box(-225, 225, 20, 32, -288, -8, body, { role: 'base' });                 // base, raised 20 mm
 box(-225, 225, 0, 500, -300, -288, body, { roof: true, role: 'back' });   // back
 box(-225, 225, 500, 600, -12, 0, body, { roof: true, role: 'header' });   // header above the doors
-box(-225, 225, 290, 302, -288, -20, body, { role: 'shelf' });             // full-width shelf
+box(-225, 225, 290, 302, -288, -8, body, { role: 'shelf' });              // full-width shelf
+
+// cross-hatch PETG mats: 425 x 280 on the base and the shelf, six tiles each (3 across, 2 deep).
+// Tall bars run front to back; shorter cross bars sit across their tops. Each tile can be recoloured.
+const MAT_COLOUR = '#d9dde0';
+function mats(yTop, zFront) {
+  const W = 425, D = 280, tw = W / 3, td = D / 2, x0 = -W / 2, z0 = zFront - D;
+  const unit = new THREE.BoxGeometry(1, 1, 1), m4 = new THREE.Matrix4();
+  for (let tx = 0; tx < 3; tx++) for (let tz = 0; tz < 2; tz++) {
+    const part = new SolidPart(MAT_COLOUR);
+    const bx = x0 + tx * tw, bz = z0 + tz * td, nx = 10, nz = 10;
+    const tall = new THREE.InstancedMesh(unit, part.mat, nx + 1), cross = new THREE.InstancedMesh(unit, part.mat, nz + 1);
+    for (let i = 0; i <= nx; i++) {                        // half-width bars at the tile edges
+      const w = (i === 0 || i === nx) ? 2 : 4, cx = bx + i * tw / nx + (i === 0 ? 1 : i === nx ? -1 : 0);
+      tall.setMatrixAt(i, m4.makeScale(w, 6, td).setPosition(cx, yTop + 3, bz + td / 2));
+    }
+    for (let k = 0; k <= nz; k++) {
+      const w = (k === 0 || k === nz) ? 2 : 4, cz = bz + k * td / nz + (k === 0 ? 1 : k === nz ? -1 : 0);
+      cross.setMatrixAt(k, m4.makeScale(tw, 3, w).setPosition(bx + tw / 2, yTop + 4.5, cz));
+    }
+    for (const im of [tall, cross]) {
+      im.userData.solid = part; im.userData.role = 'mat';
+      body.add(im); paintMeshes.push(im);
+    }
+  }
+}
+mats(32, -8);       // on the base
+mats(302, -8);      // on the shelf
 
 // roof: 550 x 400 x 12, sloping down to the back, overhanging the front and sides
 {
@@ -219,6 +280,63 @@ box(-225, 225, 290, 302, -288, -20, body, { role: 'shelf' });             // ful
   box(-275, 275, -6, 6, -200, 200, roof, { role: 'roof' });
 }
 
+// A door frame as one piece: a rectangle with the window cut out, 12 mm thick.
+// Faces (material groups): 0 front, 1 back, 2 outer edge (all the way round), 3 window reveal.
+function framePanel(xa, xb, y0, y1, F, z0, z1) {
+  const pos = [], nrm = [], uvs = [], idx = [], groups = [];
+  const W = xb - xa, H = y1 - y0;
+  const quad = (a, b, c, d, n, ua, ub) => {           // a,b,c,d counter-clockwise seen from the normal side
+    const i = pos.length / 3;
+    for (const [p, uv] of [[a, ua[0]], [b, ua[1]], [c, ub[1]], [d, ub[0]]]) { pos.push(...p); nrm.push(...n); uvs.push(...uv); }
+    idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
+  };
+  const ring = [[xa, y0], [xb, y0], [xb, y1], [xa, y1]];
+  const hole = [[xa + F, y0 + F], [xb - F, y0 + F], [xb - F, y1 - F], [xa + F, y1 - F]];
+  const uvOf = ([x, y]) => [(x - xa) / W, (y - y0) / H];
+  // front (z1) and back (z0): four trapezoids between the outer edge and the window
+  for (const [z, n] of [[z1, [0, 0, 1]], [z0, [0, 0, -1]]]) {
+    const start = idx.length;
+    for (let k = 0; k < 4; k++) {
+      const o0 = ring[k], o1 = ring[(k + 1) % 4], h1 = hole[(k + 1) % 4], h0 = hole[k];
+      const pts = [[...o0, z], [...o1, z], [...h1, z], [...h0, z]];
+      const i = pos.length / 3;
+      for (const p of pts) { pos.push(...p); nrm.push(...n); uvs.push(...uvOf(p)); }
+      if (n[2] > 0) idx.push(i, i + 1, i + 2, i, i + 2, i + 3); else idx.push(i, i + 2, i + 1, i, i + 3, i + 2);
+    }
+    groups.push([start, idx.length - start]);
+  }
+  // outer edge and window reveal: strips round the perimeter, u runs along the perimeter
+  for (const [pts, outward] of [[ring, true], [hole, false]]) {
+    const start = idx.length;
+    const len = k => Math.hypot(pts[(k + 1) % 4][0] - pts[k][0], pts[(k + 1) % 4][1] - pts[k][1]);
+    const total = [0, 1, 2, 3].reduce((t, k) => t + len(k), 0);
+    let run = 0;
+    for (let k = 0; k < 4; k++) {
+      const p0 = pts[k], p1 = pts[(k + 1) % 4], u0 = run / total, u1 = (run + len(k)) / total; run += len(k);
+      const dx = p1[0] - p0[0], dy = p1[1] - p0[1], l = Math.hypot(dx, dy);
+      const n = outward ? [dy / l, -dx / l, 0] : [-dy / l, dx / l, 0];
+      const a = [...p0, z0], b = [...p1, z0], c = [...p1, z1], d = [...p0, z1];
+      if (outward) quad(a, b, c, d, n, [[u0, 0], [u1, 0]], [[u0, 1], [u1, 1]]);
+      else quad(b, a, d, c, n, [[u1, 0], [u0, 0]], [[u1, 1], [u0, 1]]);
+    }
+    groups.push([start, idx.length - start]);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.setIndex(idx);
+  groups.forEach(([st, ct], m) => g.addGroup(st, ct, m));
+  // flat rectangular faces (front, back) for presets: corners keyed by uv corner, plus the normal
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  g.userData.quads = [
+    { '00': V(xa, y0, z1), '10': V(xb, y0, z1), '01': V(xa, y1, z1), '11': V(xb, y1, z1), n: V(0, 0, 1) },
+    { '00': V(xa, y0, z0), '10': V(xb, y0, z0), '01': V(xa, y1, z0), '11': V(xb, y1, z0), n: V(0, 0, -1) },
+  ];
+  const perim = 2 * (W + H), inner = 2 * (W + H - 4 * F);
+  return { g, faces: [new Face(W, H), new Face(W, H), new Face(perim, z1 - z0), new Face(inner, z1 - z0)] };
+}
+
 // doors: two framed doors with a clear window, hinged on the outer edges
 const doors = [];
 function makeDoor(side) {                       // side -1 = left, +1 = right
@@ -227,20 +345,25 @@ function makeDoor(side) {                       // side -1 = left, +1 = right
   body.add(pivot);
   const W = 224, y0 = 20, y1 = 498, F = 42;     // door width, bottom, top, frame width
   const xa = side < 0 ? 0 : -W, xb = side < 0 ? W : 0;   // door spans from the hinge inward
-  box(xa, xb, y0, y0 + F, -12, 0, pivot, { role: 'rail' });               // bottom rail
-  box(xa, xb, y1 - F, y1, -12, 0, pivot, { role: 'rail' });               // top rail
-  box(xa, xa + F, y0 + F, y1 - F, -12, 0, pivot, { role: 'stile' });     // stiles
-  box(xb - F, xb, y0 + F, y1 - F, -12, 0, pivot, { role: 'stile' });
+  { const fp = framePanel(xa, xb, y0, y1, F, -12, 0); addMesh(fp.g, fp.faces, pivot, 'door'); }   // one-piece frame
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(W - 2 * F, y1 - y0 - 2 * F),
     new THREE.MeshBasicMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }));
   glass.position.set((xa + xb) / 2, (y0 + y1) / 2, -6);
   pivot.add(glass);
-  // book-shaped knob on a post, near the meeting edge
-  const kx = side < 0 ? W - 21 : -W + 21, ky = 270;
-  const post = new THREE.CylinderGeometry(8, 8, 18, 24);
-  post.rotateX(Math.PI / 2); post.translate(kx, ky, 9);
-  addMesh(post, [new Face(50, 18), new Face(16, 16), new Face(16, 16)], pivot, 'knob');
-  box(kx - 14, kx + 14, ky - 18, ky + 18, 18, 30, pivot, { role: 'knob' });
+  // printed book knob near the meeting edge: foot and post, then a little hardback with its
+  // front cover facing out and its rounded spine towards the hinge (so the two knobs mirror)
+  const kx = side < 0 ? W - 21 : -W + 21, ky = 270, BW = 28, BH = 36, CV = 1.6, T = 12, SQ = 1.2;
+  const cyl = (r, len, z, seg = 32) => { const g = new THREE.CylinderGeometry(r, r, len, seg); g.rotateX(Math.PI / 2); g.translate(kx, ky, z); return g; };
+  addMesh(cyl(11, 1.2, 0.6), [new Face(69, 1.2), new Face(22, 22), new Face(22, 22)], pivot, 'knob');   // foot
+  addMesh(cyl(8, 18, 9), [new Face(50, 18), new Face(16, 16), new Face(16, 16)], pivot, 'knob');       // post
+  const zb = 18, x0 = kx - BW / 2, x1 = kx + BW / 2, sp = side < 0 ? x0 : x1;   // sp: spine edge
+  box(x0, x1, ky - BH / 2, ky + BH / 2, zb, zb + CV, pivot, { role: 'knob' });                    // back cover
+  box(x0, x1, ky - BH / 2, ky + BH / 2, zb + T - CV, zb + T, pivot, { role: 'knob' });            // front cover
+  box(side < 0 ? x0 : x0 + SQ, side < 0 ? x1 - SQ : x1, ky - BH / 2 + SQ, ky + BH / 2 - SQ,
+      zb + CV, zb + T - CV, pivot, { role: 'pages', base: '#f4efe2' });                          // pages
+  const spine = new THREE.CylinderGeometry(T / 2, T / 2, BH, 16, 1, false, side < 0 ? Math.PI : 0, Math.PI);
+  spine.translate(sp, ky, zb + T / 2);
+  addMesh(spine, [new Face(Math.PI * T / 2, BH), new Face(T, T / 2), new Face(T, T / 2)], pivot, 'knob');
   doors.push({ pivot, side, angle: 0 });
 }
 makeDoor(-1); makeDoor(1);
@@ -331,18 +454,21 @@ function drawRulerLine(face, src, a, b, rmm, val) {
 const undoStack = [];
 let action = null;                  // Map(face -> saved pixels) for the action in progress
 function beginAction() { action = new Map(); }
-function touch(face) { if (action && !action.has(face)) action.set(face, face.px.slice()); }
+function touch(face) { if (action && !action.has(face)) action.set(face, face.solid ? face.mat.color.getHex() : face.px.slice()); }
 function commitAction() {
   if (action && action.size) { undoStack.push(action); if (undoStack.length > UNDO_LIMIT) undoStack.shift(); }
   action = null;
 }
-function revert(map) { for (const [f, saved] of map) { f.px.set(saved); dirty.add(f); } }
+function revert(map) {
+  for (const [f, saved] of map) { if (f.solid) f.mat.color.setHex(saved); else { f.px.set(saved); dirty.add(f); } }
+}
 function cancelAction() { if (action) revert(action); action = null; }
 document.getElementById('undo').onclick = () => { const a = undoStack.pop(); if (a) revert(a); };
 document.getElementById('startOver').onclick = () => {
   if (!confirm('Wash off all the paint and start again?')) return;
-  beginAction(); const wood = packed(WOOD);
-  for (const f of faces) { touch(f); f.px.fill(wood); dirty.add(f); }
+  beginAction();
+  for (const f of faces) { touch(f); f.px.fill(packed(f.base)); dirty.add(f); }
+  for (const p of solids) { touch(p); p.mat.color.set(p.base); }
   commitAction();
 };
 
@@ -355,6 +481,7 @@ function pick(clientX, clientY, onlyMesh = null) {
   raycaster.setFromCamera(ndc, camera);
   const hits = raycaster.intersectObjects(onlyMesh ? [onlyMesh] : paintMeshes, false);
   const h = hits[0];
+  if (h && h.object.userData.solid) return { mesh: h.object, mi: 0, face: h.object.userData.solid, solid: true };
   if (!h || !h.uv || !h.face) return null;
   const face = h.object.userData.faces[h.face.materialIndex];
   return { mesh: h.object, mi: h.face.materialIndex, face, x: h.uv.x * face.W, y: (1 - h.uv.y) * face.H };
@@ -373,18 +500,18 @@ function paintVal() { return packed(colour); }
 function beginPaint(e) {
   beginAction(); mode = 'painting';
   if (tool === 'brush') {
-    const h = pick(start.x, start.y);
+    let h = pick(start.x, start.y); if (h && h.solid) h = null;
     if (h) { touch(h.face); stamp(h.face, h.x, h.y, BRUSH_MM[size], paintVal()); }
     last = h; continuePaint(e);
   } else if (tool === 'line') {
-    lineStart = pick(start.x, start.y);
+    lineStart = pick(start.x, start.y); if (lineStart && lineStart.solid) lineStart = null;
     if (lineStart) { touch(lineStart.face); lineSnap = lineStart.face.px.slice(); }
     continuePaint(e);
   }
 }
 function continuePaint(e) {
   if (tool === 'brush') {
-    const h = pick(e.clientX, e.clientY);
+    let h = pick(e.clientX, e.clientY); if (h && h.solid) h = null;
     if (h) {
       touch(h.face);
       if (last && last.face === h.face) strokeLine(h.face, last, h, BRUSH_MM[size], paintVal());
@@ -425,7 +552,7 @@ canvas.addEventListener('pointermove', e => {
     rotateBy(dx, dy);
   } else if (mode === 'pending') {
     start.moved = Math.max(start.moved, Math.hypot(e.clientX - start.x, e.clientY - start.y));
-    if (tool !== 'fill' && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6) beginPaint(e);
+    if (tool !== 'fill' && tool !== 'stripes' && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6) beginPaint(e);
   } else if (mode === 'painting') {
     continuePaint(e);
   }
@@ -438,9 +565,14 @@ function endPointer(e) {
   if (e.type === 'pointerup') {
     if (mode === 'pending' && start.moved < 25) {
       const h = pick(start.x, start.y);
-      if (h) {
+      if (h && h.solid) {
+        if (tool === 'fill') { beginAction(); touch(h.face); h.face.mat.color.set(colour); commitAction(); }
+      } else if (h && tool === 'stripes') {
+        const w = wallOf(h.mesh, h.mi);
+        if (w) { beginAction(); touch(w.face); stripeWall(w, paintVal()); commitAction(); }
+      } else if (h) {
         beginAction(); touch(h.face);
-        if (tool === 'fill') floodFill(h.face, h.x, h.y, paintVal());
+        if (tool === 'fill') { floodFill(h.face, h.x, h.y, paintVal()); fillEdges(h.mesh, h.mi, paintVal()); }
         else if (tool === 'brush') stamp(h.face, h.x, h.y, BRUSH_MM[size], paintVal());
         commitAction();
       }
@@ -464,7 +596,7 @@ const near = (v, at) => Math.abs(v - at) < LINE / 2;
 function simple(A, B, C, { roof, inside, knob = C }) {
   return (role, f) => {
     if (role === 'knob') return knob;
-    if (role === 'rail' || role === 'stile') return B;
+    if (role === 'door') return B;
     if (role === 'roof') return roof;
     if (role === 'shelf') return inside;
     if (f.edge) return B;
@@ -490,7 +622,7 @@ const PRESETS = [
     paint: (role, f) => {
       const [A, B, C] = ['#2E5E66', '#F1EADB', '#D9A23C'];
       if (role === 'knob') return C;
-      if (role === 'rail' || role === 'stile' || role === 'shelf') return B;
+      if (role === 'door' || role === 'shelf') return B;
       if (role === 'roof') return A;
       if (f.edge) return B;
       if (!f.outward) return B;
@@ -511,8 +643,7 @@ const PRESETS = [
     paint: (role, f) => {
       const [G, S, W] = ['#4E6E58', '#9CC6DB', '#F5F3EE'];
       if (role === 'knob') return S;
-      if (role === 'rail') return W;
-      if (role === 'stile') return G;
+      if (role === 'door') return f.edge ? W : (p => (p.y < 62 || p.y > 456) ? W : G);   // white rails, green stiles
       if (role === 'roof' || role === 'shelf') return W;
       if (f.edge) return W;
       if (!f.outward) return W;
@@ -531,7 +662,7 @@ const PRESETS = [
     paint: (role, f) => {
       const [R, Cr, Y] = ['#E53935', '#FFF6E0', '#FDD835'];
       if (role === 'knob') return R;
-      if (role === 'rail' || role === 'stile' || role === 'roof') return Y;
+      if (role === 'door' || role === 'roof') return Y;
       if (f.edge) return Y;
       if (!f.outward || role === 'shelf') return Y;
       const stripe = v => Math.floor(v / 50) % 2 ? Cr : R;   // 50 mm stripes
@@ -595,7 +726,7 @@ function randomPattern(Wmm, Hmm) {
 function randomPreset(k, split) {
   let cols = randomColours(k);
   while (cols.length < k) cols.push(hsl(rnd(0, 360), 0.7, 0.5));
-  const keys = ['sideL', 'sideR', 'back', 'header', 'roof', 'rail', 'stile', 'knob', 'inside', 'shelf', 'edge', 'base'];
+  const keys = ['sideL', 'sideR', 'back', 'header', 'roof', 'door', 'knob', 'inside', 'shelf', 'edge', 'base'];
   let pick;
   for (let tries = 0; tries < 100; tries++) {           // every chosen colour gets used somewhere
     pick = Object.fromEntries(keys.map(key => [key, pickOne(cols)]));
@@ -613,7 +744,7 @@ function randomPreset(k, split) {
   return {
     name: 'Surprise', colours: cols,
     paint: (role, f) => {
-      if (role === 'knob' || role === 'rail' || role === 'stile' || role === 'roof' || role === 'shelf') return pick[role];
+      if (role === 'knob' || role === 'door' || role === 'roof' || role === 'shelf') return pick[role];
       if (f.edge) return pick.edge;
       if (!f.outward) return pick.inside;
       let key = null;
@@ -639,15 +770,27 @@ function applyPreset(preset) {
   beginAction();
   for (const mesh of paintMeshes) {
     const role = mesh.userData.role, g = mesh.geometry;
+    if (mesh.userData.solid || role === 'pages') continue;
     const M = new THREE.Matrix4().multiplyMatrices(toBody, mesh.matrixWorld);
     mesh.userData.faces.forEach((face, i) => {
       touch(face); dirty.add(face);
-      if (!g.userData.box) { face.px.fill(pk(preset.paint(role, { edge: false, outward: true }))); return; }
+      const quad = g.userData.quads && g.userData.quads[i];
+      if (!g.userData.box && !quad) {
+        const r = preset.paint(role, { edge: isEdge(face), outward: true });
+        face.px.fill(pk(typeof r === 'string' ? r : r(new THREE.Vector3()))); return;
+      }
       // the face's four corners in box coordinates, keyed by their uv corner
-      const pos = g.attributes.position, uv = g.attributes.uv, nrm = g.attributes.normal, c = {};
-      for (let k = 4 * i; k < 4 * i + 4; k++)
-        c[`${Math.round(uv.getX(k))}${Math.round(uv.getY(k))}`] = new THREE.Vector3().fromBufferAttribute(pos, k).applyMatrix4(M);
-      const n = new THREE.Vector3().fromBufferAttribute(nrm, 4 * i).transformDirection(M);
+      const c = {};
+      let n;
+      if (quad) {
+        for (const key of ['00', '10', '01', '11']) c[key] = quad[key].clone().applyMatrix4(M);
+        n = quad.n.clone().transformDirection(M);
+      } else {
+        const pos = g.attributes.position, uv = g.attributes.uv, nrm = g.attributes.normal;
+        for (let k = 4 * i; k < 4 * i + 4; k++)
+          c[`${Math.round(uv.getX(k))}${Math.round(uv.getY(k))}`] = new THREE.Vector3().fromBufferAttribute(pos, k).applyMatrix4(M);
+        n = new THREE.Vector3().fromBufferAttribute(nrm, 4 * i).transformDirection(M);
+      }
       const mid = c['00'].clone().add(c['11']).multiplyScalar(0.5);
       const info = { outward: n.dot(mid.clone().sub(CENTRE)) > 0, edge: Math.min(face.wmm, face.hmm) <= 13, n, mid };
       const res = preset.paint(role, info);
@@ -670,9 +813,88 @@ function applyPreset(preset) {
   setPresetSwatches(preset.colours);
 }
 
+// ---------- carry a fill round the board's edges ----------
+const isEdge = f => Math.min(f.wmm, f.hmm) <= 13;
+// The first face of a board to be filled claims its thin edges. Filling the opposite face
+// later leaves them alone; refilling the claiming face recolours them. Bare edges are unclaimed.
+function fillEdges(mesh, mi, val) {
+  const faces = mesh.userData.faces;
+  const gd = mesh.geometry.userData;
+  if (!(gd.box || gd.quads) || isEdge(faces[mi])) return;
+  faces.forEach((f, j) => {
+    if (j === mi || !isEdge(f)) return;
+    const bare = f.px.every(v => v === packed(f.base));
+    const mine = f.owner && f.owner.mesh === mesh && f.owner.mi === mi;
+    if (bare || mine) { touch(f); f.px.fill(val); dirty.add(f); f.owner = { mesh, mi }; }
+  });
+}
+
+// ---------- stripes on the outside walls ----------
+const stripe = { dir: 'v', count: 4, width: 'bold' };
+// the outside wall a picked face belongs to, with its corners in box coordinates (mm)
+function wallOf(mesh, i) {
+  const role = mesh.userData.role, g = mesh.geometry, face = mesh.userData.faces[i];
+  if ((role !== 'side' && role !== 'back') || !g.userData.box || Math.min(face.wmm, face.hmm) <= 13) return null;
+  body.updateMatrixWorld(true);
+  const M = new THREE.Matrix4().copy(body.matrixWorld).invert().multiply(mesh.matrixWorld);
+  const pos = g.attributes.position, uv = g.attributes.uv, nrm = g.attributes.normal, c = {};
+  for (let k = 4 * i; k < 4 * i + 4; k++)
+    c[`${Math.round(uv.getX(k))}${Math.round(uv.getY(k))}`] = new THREE.Vector3().fromBufferAttribute(pos, k).applyMatrix4(M);
+  const n = new THREE.Vector3().fromBufferAttribute(nrm, 4 * i).transformDirection(M);
+  const mid = c['00'].clone().add(c['11']).multiplyScalar(0.5);
+  if (n.dot(mid.clone().sub(CENTRE)) <= 0) return null;            // inside face
+  // a runs across the wall, b up it (mm); W and H are the wall's width and front height
+  return role === 'back'
+    ? { face, c, W: 450, H: 500, ab: p => [p.x + 225, p.y] }
+    : { face, c, W: 300, H: 600, ab: p => [-p.z, p.y] };
+}
+function stripeWall(w, val) {
+  const { face, c } = w, { W, H } = face, N = stripe.count;
+  const span = stripe.dir === 'h' ? w.H : stripe.dir === 'v' ? w.W : (w.W + w.H) / Math.SQRT2;
+  const period = span / N;
+  const width = stripe.width === 'bold' ? period / 2 : Math.min(14, period * 0.35);
+  const p = new THREE.Vector3();
+  for (let y = 0; y < H; y++) {
+    const v = 1 - (y + 0.5) / H;
+    for (let x = 0; x < W; x++) {
+      const u = (x + 0.5) / W;
+      p.set(0, 0, 0)
+        .addScaledVector(c['00'], (1 - u) * (1 - v)).addScaledVector(c['10'], u * (1 - v))
+        .addScaledVector(c['01'], (1 - u) * v).addScaledVector(c['11'], u * v);
+      const [a, b] = w.ab(p);
+      const t = stripe.dir === 'v' ? a : stripe.dir === 'h' ? b : (a + b) / Math.SQRT2;
+      // N evenly spaced stripes, each centred in its share of the wall
+      const m = ((t % period) + period) % period;
+      if (Math.abs(m - period / 2) < width / 2) face.px[y * W + x] = val;
+    }
+  }
+  dirty.add(face);
+}
+function stripeAllWalls() {
+  beginAction();
+  for (const mesh of paintMeshes) {
+    if (mesh.userData.role !== 'side' && mesh.userData.role !== 'back') continue;
+    mesh.userData.faces.forEach((f, i) => { const w = wallOf(mesh, i); if (w) { touch(w.face); stripeWall(w, paintVal()); } });
+  }
+  commitAction();
+}
+const stripeOpts = document.getElementById('stripeOpts');
+function stripeSeg(sel, key, attr) {
+  stripeOpts.querySelectorAll(sel + ' button').forEach(b => b.onclick = () => {
+    stripe[key] = b.dataset[attr];
+    stripeOpts.querySelectorAll(sel + ' button').forEach(x => x.classList.toggle('on', x === b));
+  });
+}
+stripeSeg('.sdir', 'dir', 'dir'); stripeSeg('.swid', 'width', 'w');
+const sCount = document.getElementById('sCount');
+document.getElementById('sMinus').onclick = () => { stripe.count = Math.max(2, stripe.count - 1); sCount.textContent = stripe.count; };
+document.getElementById('sPlus').onclick = () => { stripe.count = Math.min(10, stripe.count + 1); sCount.textContent = stripe.count; };
+document.getElementById('sAll').onclick = stripeAllWalls;
+
 // ---------- toolbar ----------
 document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => {
   tool = b.dataset.tool;
+  stripeOpts.classList.toggle('open', tool === 'stripes');
   document.querySelectorAll('[data-tool]').forEach(x => x.classList.toggle('on', x === b));
 });
 document.querySelectorAll('[data-size]').forEach(b => b.onclick = () => {
@@ -750,7 +972,7 @@ function frame(t) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.__app = { PRESETS, applyPreset, randomPreset, pick, faces, model, setTool: t => document.querySelector(`[data-tool="${t}"]`).click(),
+window.__app = { solids, fillEdges, stripe, stripeAllWalls, PRESETS, applyPreset, randomPreset, pick, faces, model, setTool: t => document.querySelector(`[data-tool="${t}"]`).click(),
   setColour: i => pal.querySelectorAll('.swatch')[i].click(), doorBtn, undoStack, camera };
 </script>
 </body>
